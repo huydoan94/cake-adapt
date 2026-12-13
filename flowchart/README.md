@@ -1,59 +1,37 @@
 # cake-adapt current-code flowcharts
 
-[View the rendered flowchart viewer](https://raw.githack.com/huydoan94/cake-adapt/main/flowchart/index.html),
-or open `index.html` locally. The viewer contains 16 linked diagrams and works
-without a build step. The hosted link reads the branch named in its URL, which
-a workflow rewrites to each pushed branch (`tools/githack-links.py`), so it
-shows that branch's latest version on GitHub.
+[Rendered viewer](https://raw.githack.com/huydoan94/cake-adapt/main/flowchart/index.html)
+(or `index.html` locally): 16 linked diagrams, no build step. The hosted link
+reads the branch in its URL; a workflow (`tools/githack-links.py`) rewrites it
+to each pushed branch.
 
-- Structured graph data, the only file edited by hand: `flowchart-data.json`
-- Generator: `generate.mjs`
-- Editable Graphviz sources and standalone vector images: `diagrams/*.dot`, `diagrams/*.svg`
-- Source commit, package version, Graphviz version and SHA-256 of every
-  referenced source file: `source-manifest.json`
-
-The diagrams describe the sources listed in `source-manifest.json`. A source
-file whose current hash differs from the manifest may have changed since the
-charts were drawn.
+| File | Role |
+| --- | --- |
+| `flowchart-data.json` | graph data; the only file edited by hand |
+| `generate.mjs` | generator |
+| `diagrams/*.dot`, `diagrams/*.svg` | Graphviz sources, vector images |
+| `source-manifest.json` | source commit, package version, Graphviz version, SHA-256 of every referenced source (a changed hash = chart may be stale) |
 
 ## Regenerating
 
-Claude and Codex use the same generator and source rules; their tool workflows
-are in [COLLABORATION.md](../COLLABORATION.md). Check `HANDOFF.md`
-for an existing approved renderer before fetching another one. Installing a
-renderer or downloading npm packages needs an applicable approval; local tools
-and the npm cache belong in ignored `build/`. Do not install system-wide or
-change SDK targets merely to regenerate documentation. Policy-only edits do not
-require regenerating unchanged source diagrams.
+| Rule | Detail |
+| --- | --- |
+| Agents | same generator and rules for Claude and Codex ([COLLABORATION.md](../COLLABORATION.md)) |
+| Renderer | check `HANDOFF.md` for the approved one before fetching; installs and npm downloads need approval; tools and npm cache in ignored `build/`; nothing system-wide, no SDK target changes |
+| When | after source changes; policy-only edits need no regeneration |
+| References | `path:function`, resolved to the function's line; a missing function fails the run, so stale references surface |
 
-Edit `flowchart-data.json`, then run the generator with Node.js 18 or newer:
+Edit `flowchart-data.json`, then (Node.js 18+):
 
 ```sh
 node flowchart/generate.mjs
 ```
 
-It uses the Graphviz `dot` executable. Without Graphviz installed, point
-`GRAPHVIZ_MODULE` at the WebAssembly build from the
-`@hpcc-js/wasm-graphviz` npm package instead:
-
-```sh
-GRAPHVIZ_MODULE=/path/to/node_modules/@hpcc-js/wasm-graphviz/dist/index.js \
-    node flowchart/generate.mjs
-```
-
-The committed diagrams were rendered with `@hpcc-js/wasm-graphviz` 1.29.2
-(Graphviz 16.1.0).
-
-The approved local renderer is currently at
-`build/graphviz-renderer/node_modules/@hpcc-js/wasm-graphviz/dist/index.js`, with
-its npm cache in `build/graphviz-npm-cache/`. From the repository root:
+It uses Graphviz `dot`, or the WebAssembly build via `GRAPHVIZ_MODULE`. The
+approved local renderer (`@hpcc-js/wasm-graphviz` 1.29.2, Graphviz 16.1.0,
+which rendered the committed diagrams; npm cache `build/graphviz-npm-cache/`):
 
 ```sh
 GRAPHVIZ_MODULE="$PWD/build/graphviz-renderer/node_modules/@hpcc-js/wasm-graphviz/dist/index.js" \
     node flowchart/generate.mjs
 ```
-
-A chart reference is written as `path:function`. The generator resolves it to
-the line of that function's definition, and fails if the function no longer
-exists. Code changes therefore surface stale references at the next
-regeneration.

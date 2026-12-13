@@ -1,38 +1,31 @@
 # cake-adapt
 
-cake-adapt keeps your internet connection responsive when it is busy. It runs
-on an OpenWrt router and adjusts the speed of SQM's CAKE shaper as your line's
-real capacity changes: it slows the shaper down when delay starts to build up,
-and speeds it back up when the line is clear, within limits you set.
-
-It helps most on lines whose speed varies: cellular, Starlink, cable, and busy
-DSL or fibre.
+Keeps a busy internet line responsive. On an OpenWrt router it adjusts SQM's
+CAKE shaper to the line's real capacity: slower when delay builds, faster when
+the line is clear, within your limits. Best on variable lines (cellular,
+Starlink, cable, busy DSL or fibre).
 
 ## Thanks to cake-autorate
 
 cake-adapt is a native C port of
-[cake-autorate](https://github.com/lynxthecat/cake-autorate), created by
-lynxthecat and developed with its community. Their work designed the method
-cake-adapt follows, and its documentation is the best explanation of how it
-works. cake-adapt is not affiliated with the cake-autorate maintainers, and its
-bugs are its own. If cake-adapt is useful to you, please support
-[the original project](https://github.com/lynxthecat/cake-autorate) too.
+[cake-autorate](https://github.com/lynxthecat/cake-autorate) by lynxthecat and
+its community, who designed the method; its documentation explains it best.
+cake-adapt is not affiliated with them, and its bugs are its own. Please
+support [the original project](https://github.com/lynxthecat/cake-autorate) too.
 
 ## What you need
 
-- OpenWrt 25.12.
-- SQM with CAKE already set up on your WAN (for example with `sqm-scripts`).
-  cake-adapt adjusts those shapers; it does not create them.
-- Hardware flow offloading turned off, since offloaded traffic skips CAKE.
-
-Don't run cake-adapt together with cake-autorate, or anything else that changes
-the same shapers.
+| Need | Why |
+| --- | --- |
+| OpenWrt 25.12 | |
+| SQM with CAKE on the WAN (for example `sqm-scripts`) | cake-adapt adjusts those shapers; it does not create them |
+| Hardware flow offloading off | offloaded traffic skips CAKE |
+| No cake-autorate (or other tool) on the same shapers | they would fight |
 
 ## Install
 
-Download the package for your router from the
-[releases page](https://github.com/huydoan94/cake-adapt/releases) and install
-it:
+Get the package for your router from the
+[releases page](https://github.com/huydoan94/cake-adapt/releases):
 
 ```sh
 scp x86_64_cake-adapt-1.0.7-r1.apk root@router:/tmp/cake-adapt.apk
@@ -40,9 +33,12 @@ ssh root@router
 apk add --allow-untrusted /tmp/cake-adapt.apk
 ```
 
-Pick `cake-adapt` unless you want its logs sent to an MQTT broker; then use
-`cake-adapt-mqtt`, or `cake-adapt-mqtt-ssl` for TLS. For the web interface,
-also install `luci-app-cake-adapt` the same way.
+| Package | MQTT log forwarding |
+| --- | --- |
+| `cake-adapt` | no |
+| `cake-adapt-mqtt` | yes |
+| `cake-adapt-mqtt-ssl` | yes, with TLS |
+| `luci-app-cake-adapt` | web interface (add to any of the above) |
 
 ## Set up
 
@@ -68,16 +64,15 @@ config cake_adapt 'main'
 	...
 ```
 
-- **interface**: the device SQM shapes for upload (see `tc qdisc show`).
-- **Rates** in kbit/s, per direction:
-  - minimum: the lowest speed your line still handles without lag;
-  - base: the speed for a quiet line;
-  - maximum: the highest speed cake-adapt may try.
-- **reflectors**: addresses cake-adapt pings to measure delay. Keep at least
-  six, as numeric IP addresses.
+| Option | Meaning |
+| --- | --- |
+| `interface` | the device SQM shapes for upload (`tc qdisc show`) |
+| `min_*` | lowest rate (kbit/s) the line still handles without lag |
+| `base_*` | rate for a quiet line |
+| `max_*` | highest rate cake-adapt may try |
+| `reflectors` | numeric IP addresses pinged to measure delay; keep at least six |
 
-Rate changes start switched off, so you can watch first. When the log looks
-right, turn them on:
+Rate changes start off, so you can watch first. When the log looks right:
 
 ```sh
 uci set cake-adapt.main.adjust_dl_shaper_rate='1'
@@ -86,7 +81,7 @@ uci commit cake-adapt
 /etc/init.d/cake-adapt restart
 ```
 
-Every option is in the [configuration reference](docs/configuration.md).
+Every option: [configuration reference](docs/configuration.md).
 
 ## Run and check
 
@@ -98,63 +93,35 @@ logread -e cake-adapt             # start, stop, warnings and errors
 tail -f /var/log/cake-adapt.log   # what it measures and decides
 ```
 
-After a configuration change, run `/etc/init.d/cake-adapt reload`. If the new
-configuration is refused, cake-adapt keeps the old one and logs why. With
-several instances, add the section name: `/etc/init.d/cake-adapt restart main`.
-`cake-adapt -v` prints the installed version.
-
-Logs stay in RAM (`/var/log`), so nothing is written to flash.
+| Task | Command or note |
+| --- | --- |
+| Apply a config change | `/etc/init.d/cake-adapt reload`; a refused config keeps the old one and logs why |
+| One instance of several | `/etc/init.d/cake-adapt restart main` |
+| Version | `cake-adapt -v` |
+| Flash wear | none: logs stay in RAM (`/var/log`) |
 
 ## Usage
 
-### Web interface
-
-`luci-app-cake-adapt` adds **Services → CAKE Adapt**:
-
-- **Status**: each instance's state, Start/Restart/Stop buttons, the current
-  rates, load and added delay, and five-minute charts.
-- **Configuration**: every setting in tabs, checked before saving. **Save &
-  Apply** reloads the service.
-
-### Package variants
-
-| Package | MQTT log forwarding |
+| Feature | Details |
 | --- | --- |
-| `cake-adapt` | no |
-| `cake-adapt-mqtt` | yes |
-| `cake-adapt-mqtt-ssl` | yes, with TLS |
+| Web interface | **Services → CAKE Adapt**. Status: state, Start/Restart/Stop, rates, load, added delay, 5-minute charts. Configuration: every setting in tabs, checked before saving; **Save & Apply** reloads |
+| Switch variant | `apk del <installed variant> && apk add --allow-untrusted ./<variant>.apk`; config kept; only one variant at a time |
+| MQTT | broker in LuCI or the [MQTT options](docs/configuration.md#output-and-logging); logs dropped while unreachable, reconnect every 10 s; without TLS, logs and passwords travel unencrypted |
 
-Only one can be installed. To switch:
+Upgrading from 0.3.19 or earlier:
 
-```sh
-apk del cake-adapt && apk add --allow-untrusted ./<variant>.apk
-```
-
-(use the installed variant's name in `apk del`). Your configuration is kept.
-
-### MQTT
-
-With an MQTT variant, set the broker in LuCI or in the
-[MQTT options](docs/configuration.md#output-and-logging). Logs are dropped
-while the broker is unreachable, and it reconnects every 10 seconds. Without
-TLS, logs and passwords are sent unencrypted.
-
-### Upgrading from 0.3.19 or earlier
-
-- cake-adapt now pings by itself and no longer installs `fping`. If you set
-  `pinger_method` to `fping` or `fping-ts`, run `apk add fping`.
-- `config_file`, `ping_prefix_string`, `ping_extra_args` and
-  `log_file_path_override` now belong in `/etc/cake-adapt/exec`
-  ([details](docs/configuration.md#options-only-root-sets)).
+- cake-adapt pings by itself and no longer installs `fping`; with `pinger_method` `fping` or `fping-ts`, run `apk add fping`.
+- `config_file`, `ping_prefix_string`, `ping_extra_args` and `log_file_path_override` belong in `/etc/cake-adapt/exec` ([details](docs/configuration.md#options-only-root-sets)).
 
 ## More
 
-- [Configuration reference](docs/configuration.md): every option and its
-  default.
-- [How it works](docs/technical.md), and how it differs from cake-autorate.
-- [Development](docs/development.md): building and testing.
-- [Flowcharts](https://raw.githack.com/huydoan94/cake-adapt/main/flowchart/index.html)
-  and [test evidence](profiling/README.md).
+| Doc | Content |
+| --- | --- |
+| [Configuration](docs/configuration.md) | every option and its default |
+| [How it works](docs/technical.md) | design, differences from cake-autorate |
+| [Development](docs/development.md) | building and testing |
+| [Flowcharts](https://raw.githack.com/huydoan94/cake-adapt/main/flowchart/index.html) | the code as diagrams |
+| [Test evidence](profiling/README.md) | measured runs |
 
 ## License
 
