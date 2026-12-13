@@ -239,7 +239,7 @@ signal, such as `kill -TERM <pid>` with the pid from
 
 ```json
 {
-	"version": "1.0.6-r1",
+	"version": "1.0.7-r1",
 	"pid": 4767,
 	"started": 1791666047,
 	"state": "running",
