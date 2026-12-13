@@ -25,11 +25,11 @@ sdk_resolve() {
 	name=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
 }
 
-# sdk_check fails with status 2 unless sdk is an unpacked OpenWrt SDK; the
-# caller defines fail STATUS MESSAGE...
+# sdk_check fails with status 2 unless sdk is an unpacked OpenWrt SDK or an
+# OpenWrt source tree; the caller defines fail STATUS MESSAGE...
 sdk_check() {
-	[ -f "$sdk/rules.mk" ] && [ -d "$sdk/staging_dir" ] ||
-		fail 2 "no OpenWrt SDK at $sdk" \
-			"Unpack the SDK there${variable:+, or set $variable to its directory}."
+	[ -f "$sdk/rules.mk" ] && [ -x "$sdk/scripts/feeds" ] ||
+		fail 2 "no OpenWrt SDK or source tree at $sdk" \
+			"Unpack the SDK or clone OpenWrt there${variable:+, or set $variable to its directory}."
 	sdk=$(cd "$sdk" && pwd)
 }

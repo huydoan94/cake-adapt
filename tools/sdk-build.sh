@@ -1,14 +1,18 @@
 #!/bin/sh
 # sdk-build.sh: cleans and compiles the cake-adapt package variants in an
-# OpenWrt SDK, then says why a build failed, if one did.
-# Preflights and stages each variant's dependencies; never recurses into other packages.
+# OpenWrt SDK or source tree, then says why a build failed, if one did.
+# Prepares the tree and each variant's libraries first (sdk-dependencies.sh);
+# every package build uses NO_DEPS=1, so make never recurses into other packages.
 #
 # Usage: sh tools/sdk-build.sh [--prepare-only] [variant=all | variant=base|mqtt|mqtt-ssl ...] NAME|DIRECTORY
 #
 # NAME is an SDK as sdk-resolve.sh finds it: x86 is $OPENWRT_SDK_X86 or
 # ../openwrt-sdk-x86, mips is $OPENWRT_SDK_MIPS or ../openwrt-sdk-mips; an
-# argument with a slash is the SDK directory. The SDK's package/cake-adapt
-# must be a link to this repository.
+# argument with a slash is the directory of an SDK or a source tree. A fresh
+# one works: the script links package/cake-adapt (and package/luci-app-cake-adapt)
+# to this repository, fetches the feeds it needs and, on a source tree, builds
+# the host tools and toolchain once. A source tree needs a .config that selects
+# its target. JOBS sets make's -j (default: the number of processors).
 #
 # The root Makefile builds three variants of the daemon: base is the package
 # cake-adapt (no MQTT, no libmosquitto), mqtt is cake-adapt-mqtt
@@ -27,12 +31,11 @@
 # that package is built once after the daemon (log build/sdk-<name>-luci.log)
 # and copied to bin/ without an architecture suffix; it adapts at run time to
 # whichever variant is installed.
-# --prepare-only stages each selected variant's dependencies in turn, without
-# building or copying the apps.
-# Required tools must already be available. Only existing local feeds are
-# registered; compilation may download sources missing from the SDK's dl/ cache.
+# --prepare-only prepares the tree and each selected variant's libraries in
+# turn, without building or copying the apps. Feeds and sources missing from
+# dl/ are downloaded.
 #
-# Exit status: 0 built, 2 SDK missing or not set up, 3 libraries or headers
+# Exit status: 0 built, 2 tree missing or not prepared, 3 libraries or headers
 # missing, 4 compile error, 1 any other failure.
 set -u
 
@@ -98,30 +101,25 @@ sdk_make() { # MAKE-ARGUMENTS...
 	fi
 }
 
+# Runs a preparation step with its output in the log, keeping its status.
+logged() { # FUNCTION
+	{
+		("$1")
+		echo $? >"$status_file"
+	} 2>&1 | tee -a "$log"
+	status=$(cat "$status_file")
+	rm -f "$status_file"
+	return "$status"
+}
+
 variant=
 sdk_check
 [ -f "$sdk/include/bpf.mk" ] ||
-	fail 2 "the SDK at $sdk has no include/bpf.mk, which the package needs for its BPF object"
-link=$(readlink -f "$sdk/package/cake-adapt" 2>/dev/null)
-[ "$link" = "$repo" ] ||
-	fail 2 "$sdk/package/cake-adapt does not point to this repository (it is: ${link:-missing})" \
-		"Fix it with: ln -sfn $repo $sdk/package/cake-adapt"
-
-mqtt_staged() {
-	[ -f "$staging/stamp/.mosquitto.${mqtt_variant}_installed" ] &&
-		[ -f "$staging/usr/include/mosquitto.h" ] &&
-		[ -f "$staging/usr/lib/libmosquitto.so" ] &&
-		[ -f "$staging/usr/lib/libmosquitto.so.1" ] || return 1
-	# SSL and non-SSL variants share a soname and can both have valid stamps.
-	needed=$(readelf -d "$staging/usr/lib/libmosquitto.so.1") || return 1
-	if [ "$mqtt_variant" = ssl ]; then
-		printf '%s\n' "$needed" | grep -Eq 'Shared library: \[libssl[.]' &&
-			printf '%s\n' "$needed" | grep -Eq 'Shared library: \[libcrypto[.]'
-	else
-		! printf '%s\n' "$needed" | grep -Eq 'Shared library: \[lib(ssl|crypto)[.]'
-	fi
-}
-
+	fail 2 "$sdk has no include/bpf.mk, which the package needs for its BPF object"
+tree=sdk
+[ ! -f "$sdk/toolchain/Makefile" ] || tree=source
+jobs=${JOBS:-$(nproc 2>/dev/null || echo 2)}
+command -v readelf >/dev/null || fail 2 "readelf is needed to tell the staged MQTT libraries apart"
 . "$repo/tools/sdk-dependencies.sh"
 
 # The newest PACKAGE file in the SDK's bin/, which is the one just built; the
@@ -140,6 +138,11 @@ copy_package() { # SOURCE DESTINATION
 }
 
 mkdir -p "$repo/build"
+log=$repo/build/sdk-$name-prepare.log
+status_file=$repo/build/sdk-$name-prepare.status
+echo "Preparing the $tree at $sdk (log: build/sdk-$name-prepare.log)"
+: >"$log"
+logged prepare_tree || fail_log "$status" "preparing $sdk failed (see $log)"
 missing=
 for variant in $selected; do
 	case $variant in
@@ -149,30 +152,22 @@ for variant in $selected; do
 	esac
 	log=$repo/build/sdk-$name-$variant.log
 	status_file=$repo/build/sdk-$name-$variant.status
-	contracts=$repo/build/sdk-$name-$variant.contracts
-	plan=$repo/build/sdk-$name-$variant.plan
 	if [ -n "$prepare_only" ]; then
 		echo "Preparing $package dependencies in $sdk (log: build/sdk-$name-$variant.log)"
 	else
 		echo "Building $package in $sdk (log: build/sdk-$name-$variant.log)"
 	fi
 	: >"$log"
-	{
-		(prepare_dependencies)
-		echo $? >"$status_file"
-	} 2>&1 | tee -a "$log"
-	status=$(cat "$status_file")
-	rm -f "$status_file"
-	[ "$status" -eq 0 ] || fail_log "$status" "dependency preparation failed (see $log)"
+	logged prepare_dependencies || fail_log "$status" "dependency preparation failed (see $log)"
 	if [ -n "$prepare_only" ]; then
 		echo "READY ($name, $package): all daemon headers and libraries staged"
 		continue
 	fi
 	selection="BUILD_VARIANT=$variant CONFIG_PACKAGE_$package=m"
 	{
-		# shellcheck disable=SC2086 # selection holds two words without spaces.
-		sdk_make -C "$sdk" package/cake-adapt/clean NO_DEPS=1 $selection &&
-			sdk_make -C "$sdk" package/cake-adapt/compile NO_DEPS=1 $selection
+		# shellcheck disable=SC2046,SC2086 # the options and selection are words without spaces.
+		sdk_make -C "$sdk" package/cake-adapt/clean $(sdk_build_options) $selection &&
+			sdk_make -C "$sdk" package/cake-adapt/compile $(sdk_build_options) $selection
 		echo $? >"$status_file"
 	} 2>&1 | tee -a "$log"
 	status=$(cat "$status_file")
@@ -226,8 +221,9 @@ if [ "$luci_link" = "$repo/luci-app-cake-adapt" ]; then
 	echo "Building luci-app-cake-adapt in $sdk (log: build/sdk-$name-luci.log)"
 	: >"$log"
 	{
-		sdk_make -C "$sdk" package/luci-app-cake-adapt/clean NO_DEPS=1 &&
-			sdk_make -C "$sdk" package/luci-app-cake-adapt/compile NO_DEPS=1
+		# shellcheck disable=SC2046 # the options are words without spaces.
+		sdk_make -C "$sdk" package/luci-app-cake-adapt/clean $(sdk_build_options) CONFIG_PACKAGE_luci-app-cake-adapt=m &&
+			sdk_make -C "$sdk" package/luci-app-cake-adapt/compile $(sdk_build_options) CONFIG_PACKAGE_luci-app-cake-adapt=m
 		echo $? >"$status_file"
 	} 2>&1 | tee -a "$log"
 	[ "$(cat "$status_file")" -eq 0 ] || fail_log 1 "the luci-app-cake-adapt build failed (see $log)"

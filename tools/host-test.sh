@@ -39,7 +39,7 @@ sdk_check
 headers=$(ls -d "$sdk"/staging_dir/target-*/usr/include 2>/dev/null | head -n 1)
 [ -n "$headers" ] && [ -f "$headers/uci.h" ] && [ -d "$headers/libubox" ] ||
 	fail 2 "the SDK at $sdk has no staged uci.h and libubox headers" \
-		"Build them once with: make -C $sdk package/cake-adapt/compile"
+		"Stage them once with: sh tools/sdk-build.sh --prepare-only variant=base $sdk"
 
 mkdir -p "$repo/build"
 log=$repo/build/host-test.log

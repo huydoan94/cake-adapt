@@ -64,12 +64,12 @@ SDK merely because a build needs it. Record changes and remaining files in
 `HANDOFF.md`.
 
 `tools/sdk-build.sh` also copies successful packages into the repository's
-`bin/`. Before invoking Make it checks declared build dependencies, staged
-headers/libraries, the SDK compiler and BPF tools, and required LuCI processing
-tools when linked. It reports the complete preparation plan first, registers
-missing package links from existing local feeds, and stages missing target
-libraries in dependency order. Check actual artifacts as well as stamps;
-The helper builds the package variants named by `variant=base|mqtt|mqtt-ssl`,
+`bin/`. It works on a fresh SDK or source tree: it links the two packages,
+fetches missing feeds, on a source tree builds the host tools and toolchain once
+(`make tools/install toolchain/install`, the one make call without `NO_DEPS=1`;
+no kernel or image), and stages missing libraries in build order
+(`tools/sdk-dependencies.sh`). Running it on a fresh tree downloads feeds and
+sources, so it needs the same authorization as any download. The helper builds the package variants named by `variant=base|mqtt|mqtt-ssl`,
 or all three (`variant=all` or none; the VS Code tasks ask which), preparing each one's dependencies just before it. Mosquitto's shared
 soname must match the variant: `base` (`cake-adapt`) links no MQTT library,
 `mqtt` (`cake-adapt-mqtt`) uses `libmosquitto-nossl`, and `mqtt-ssl`
@@ -82,12 +82,9 @@ MQTT on warns, sends nothing and keeps controlling. LuCI reads the installed var
 `/usr/share/cake-adapt/features` and shows only what it supports.
 Use command-line
 package selections and `NO_DEPS=1`, without manual saved-selection edits or
-recursive kernel/toolchain builds. Missing SDK tools or unavailable local feeds
-must stop preflight before dependency Make calls. `--prepare-only` checks and
-prepares dependencies without building or copying app artifacts.
-Keep the preflight staging contracts consistent with package dependencies and
-the headers/libraries the daemon uses; a new unhandled library dependency must
-fail before Make rather than silently bypass preparation.
+recursive kernel builds. `--prepare-only` prepares the tree and dependencies
+without building or copying app artifacts. When the package gains a library
+dependency, add it to the list in `tools/sdk-dependencies.sh` in build order.
 For app validation without authorized artifact copying, use focused package
 Make targets in the selected SDK after preparation; see `docs/development.md`. Avoid
 recursive dependency builds when their side effects exceed the approved scope.
