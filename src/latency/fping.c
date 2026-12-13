@@ -69,6 +69,20 @@ static bool selects_interface(const char *word)
 	       strncmp(word, FPING_INTERFACE_LONG_PREFIX, strlen(FPING_INTERFACE_LONG_PREFIX)) == 0;
 }
 
+/* The name a selecting word gives: its suffix (-Ieth1, --iface=eth1) or the next word. */
+static const char *selected_interface(char *const *words, size_t count, size_t index)
+{
+	const char *word = words[index];
+	size_t short_length = strlen(FPING_INTERFACE_SHORT);
+	size_t prefix_length = strlen(FPING_INTERFACE_LONG_PREFIX);
+
+	if (strncmp(word, FPING_INTERFACE_LONG_PREFIX, prefix_length) == 0)
+		return word + prefix_length;
+	if (strncmp(word, FPING_INTERFACE_SHORT, short_length) == 0 && word[short_length] != '\0')
+		return word + short_length;
+	return index + 1U < count ? words[index + 1U] : "";
+}
+
 /* One fping for all targets; fping-ts adds ICMP timestamp requests (type 13). */
 static int fping_open(
 	struct latency *latency,
@@ -105,8 +119,19 @@ static int fping_open(
 	child_command_add(&command, FPING_PATH);
 	for (index = 0U; index < command.extra.we_wordc; index++) {
 		child_command_add(&command, command.extra.we_wordv[index]);
-		if (selects_interface(command.extra.we_wordv[index]))
+		if (selects_interface(command.extra.we_wordv[index])) {
 			interface_selected = true;
+			(void)snprintf(
+				latency->interface,
+				sizeof(latency->interface),
+				"%s",
+				selected_interface(
+					command.extra.we_wordv,
+					command.extra.we_wordc,
+					index
+				)
+			);
+		}
 	}
 	/* Keep the SQM interface default, but honor an explicit routing override. */
 	if (!interface_selected) {

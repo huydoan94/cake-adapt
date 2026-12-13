@@ -447,6 +447,34 @@ static void test_pinger_restores_sigpipe(void)
 	assert(signal(SIGPIPE, SIG_DFL) != SIG_ERR);
 }
 
+/* Without -I the session uses ping_interface; each form of -I names fping's own. */
+static void test_fping_session_interface(void)
+{
+	static const char *const cases[][2] = {
+		{ "", "lo" },
+		{ "-Ieth9", "eth9" },
+		{ "--iface=pppoe-wan", "pppoe-wan" },
+		{ "-k 768 --iface wan2", "wan2" },
+	};
+	const char *targets[] = { "1.1.1.1" };
+
+	for (size_t index = 0U; index < sizeof(cases) / sizeof(cases[0]); index++) {
+		struct latency latency;
+		struct latency_settings settings = fping_settings;
+		char error[256] = "";
+		pid_t process_identifier;
+
+		settings.extra_arguments = cases[index][0];
+		settings.prefix = "/bin/true";
+		latency_init(&latency, &settings);
+		assert(latency_open(&latency, targets, 1U, 0U, error, sizeof(error)) == 0);
+		assert(strcmp(latency.interface, cases[index][1]) == 0);
+		process_identifier = latency_child_process(&latency, 0U);
+		latency_close(&latency);
+		reap_stopped_child(&latency, 0U, process_identifier);
+	}
+}
+
 /* The printf prefix echoes the fping command line, one argument per line. */
 static void check_fping_arguments(enum pinger_method method, const char *expected)
 {
@@ -465,6 +493,8 @@ static void check_fping_arguments(enum pinger_method method, const char *expecte
 	settings.prefix = "/usr/bin/printf '%s\\n'";
 	latency_init(&latency, &settings);
 	assert(latency_open(&latency, targets, 2U, 0U, error, sizeof(error)) == 0);
+	/* The session reports the interface fping really uses, from ping_extra_args. */
+	assert(strcmp(latency.interface, "lo2") == 0);
 	descriptor =
 		(struct pollfd){ .fd = latency.children[0].output_descriptor, .events = POLLIN };
 	for (;;) {
@@ -651,6 +681,7 @@ int main(void)
 	test_failed_spawn_closes_pipe();
 	test_pinger_restores_sigpipe();
 	test_prefix_and_extra_args_reach_owned_process();
+	test_fping_session_interface();
 	test_irtt_children_start_in_separate_slots();
 	test_method_lookup();
 	test_pinger_executable_must_be_available();

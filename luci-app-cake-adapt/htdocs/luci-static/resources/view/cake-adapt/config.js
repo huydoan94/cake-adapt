@@ -299,6 +299,8 @@ function instanceErrors(screen, features) {
 		fail(_("option 'pinger_method' must be 'fping', 'fping-ts', 'irtt', 'native' or 'native-ts'"), 'pinger_method');
 	if (method == 'irtt' && known('irtt_session_duration_m') && num.irtt_session_duration_m == 0n)
 		fail(_("option 'irtt_session_duration_m' must be positive for irtt"), 'irtt_session_duration_m');
+	if (method == 'irtt' && text('ping_interface') != '' && text('ping_interface') != (pair[0] || text('interface')))
+		fail(_("option 'ping_interface' does not apply to pinger_method 'irtt', which binds to no interface"), 'ping_interface');
 	if (reflectors.length == 0)
 		fail(_('at least one reflector is required'), 'reflectors');
 	else if (known('no_pingers') && (active == 0n || active > BigInt(reflectors.length)))

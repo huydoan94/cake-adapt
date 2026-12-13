@@ -603,6 +603,24 @@ static void test_option_values_in_uci_units(void)
 	assert(config_option_value(&config, config_option_count(), text, sizeof(text)) == -1);
 }
 
+/* irtt binds to no interface: a ping_interface of its own is refused, the default kept. */
+static void test_irtt_ping_interface(void)
+{
+	struct config config = valid_config();
+	char error[256] = "";
+
+	(void)strcpy(config.pinger_method, "irtt");
+	config.irtt_session_duration_us = MINUTE;
+	assert(config_validate(&config, error, sizeof(error)) == 0);
+	(void)strcpy(config.ping_interface, "eth0");
+	assert(config_validate(&config, error, sizeof(error)) == 0);
+	(void)strcpy(config.ping_interface, "pppoe-wan");
+	assert(config_validate(&config, error, sizeof(error)) != 0);
+	assert(strstr(error, "'ping_interface' does not apply to pinger_method 'irtt'") != NULL);
+	(void)strcpy(config.pinger_method, "fping");
+	assert(config_validate(&config, error, sizeof(error)) == 0);
+}
+
 int main(void)
 {
 	struct config_direction rates;
@@ -662,6 +680,7 @@ int main(void)
 	test_scalar_option_types();
 	test_supported_option_names();
 	test_interface_resolution();
+	test_irtt_ping_interface();
 	test_reflector_list_validation();
 	test_new_timer_and_limit_validation();
 	(void)puts("configuration validation tests passed");

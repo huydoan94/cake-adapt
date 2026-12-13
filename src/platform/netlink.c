@@ -10,7 +10,9 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <linux/if_link.h>
 #include <linux/rtnetlink.h>
+#include <net/if.h>
 #include <netlink/attr.h>
 #include <netlink/errno.h>
 #include <netlink/handlers.h>
@@ -31,7 +33,7 @@ struct response_context {
 	bool parse_failed;
 };
 
-static int handle_qdisc_event(struct nl_msg *message, void *context_data);
+static int handle_event(struct nl_msg *message, void *context_data);
 
 /* Nothing to read yet, or a signal interrupted the read: try again later. */
 static bool transient_error(int result)
@@ -103,13 +105,14 @@ int netlink_subscribe_qdiscs(struct netlink *netlink, char *error, size_t error_
 	if (events == NULL)
 		return -1;
 	nl_socket_disable_seq_check(events);
-	result = nl_socket_add_memberships(events, RTNLGRP_TC, 0);
+	/* Link events let the owner react when an interface returns with a new index. */
+	result = nl_socket_add_memberships(events, RTNLGRP_TC, RTNLGRP_LINK, 0);
 	if (result == 0)
 		result = nl_socket_modify_cb(
 			events,
 			NL_CB_VALID,
 			NL_CB_CUSTOM,
-			handle_qdisc_event,
+			handle_event,
 			netlink
 		);
 	if (result < 0) {
@@ -131,13 +134,37 @@ int netlink_event_descriptor(const struct netlink *netlink)
 	return netlink->events == NULL ? -1 : nl_socket_get_fd(netlink->events);
 }
 
-static int handle_qdisc_event(struct nl_msg *message, void *context_data)
+static void handle_link_event(struct netlink *netlink, struct nlmsghdr *header)
+{
+	struct nlattr *attributes[IFLA_MAX + 1];
+	const struct ifinfomsg *link;
+	struct netlink_link_event event;
+
+	if (netlink->netlink_link_event == NULL)
+		return;
+	if (nlmsg_parse(header, (int)sizeof(*link), attributes, IFLA_MAX, NULL) < 0 ||
+	    attributes[IFLA_IFNAME] == NULL) {
+		netlink->event_parse_failed = true;
+		return;
+	}
+	link = NLMSG_DATA(header);
+	event.interface_index = (unsigned int)link->ifi_index;
+	event.name = nla_get_string(attributes[IFLA_IFNAME]);
+	event.up = (link->ifi_flags & IFF_UP) != 0U;
+	netlink->netlink_link_event(netlink, &event);
+}
+
+static int handle_event(struct nl_msg *message, void *context_data)
 {
 	struct netlink *netlink = context_data;
-	const struct nlmsghdr *header = nlmsg_hdr(message);
+	struct nlmsghdr *header = nlmsg_hdr(message);
 	const struct tcmsg *traffic_control;
 	struct netlink_qdisc_event event;
 
+	if (header->nlmsg_type == RTM_NEWLINK) {
+		handle_link_event(netlink, header);
+		return NL_OK;
+	}
 	if (header->nlmsg_type != RTM_NEWQDISC && header->nlmsg_type != RTM_DELQDISC)
 		return NL_OK;
 	if (!nlmsg_valid_hdr(header, sizeof(*traffic_control))) {

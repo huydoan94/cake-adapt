@@ -147,13 +147,13 @@ static void test_qdisc_events(void)
 
 	assert(message != NULL);
 	/* Reject truncated kernel payloads before invoking the event handler. */
-	assert(handle_qdisc_event(message, &netlink) == NL_OK);
+	assert(handle_event(message, &netlink) == NL_OK);
 	assert(netlink.event_parse_failed);
 	assert(received.qdisc.interface_index == 0U);
 	netlink.event_parse_failed = false;
 
 	assert(nlmsg_append(message, &tc, sizeof(tc), NLMSG_ALIGNTO) == 0);
-	assert(handle_qdisc_event(message, &netlink) == NL_OK);
+	assert(handle_event(message, &netlink) == NL_OK);
 	assert(!netlink.event_parse_failed);
 	assert(received.type == NETLINK_QDISC_EVENT_CREATED);
 	assert(received.qdisc.interface_index == 7U);
@@ -161,14 +161,55 @@ static void test_qdisc_events(void)
 	assert(received.qdisc.parent == TC_H_ROOT);
 
 	nlmsg_hdr(message)->nlmsg_type = RTM_DELQDISC;
-	assert(handle_qdisc_event(message, &netlink) == NL_OK);
+	assert(handle_event(message, &netlink) == NL_OK);
 	assert(received.type == NETLINK_QDISC_EVENT_REMOVED);
 
 	nlmsg_hdr(message)->nlmsg_type = RTM_NEWLINK;
 	received.qdisc.interface_index = 0U;
-	assert(handle_qdisc_event(message, &netlink) == NL_OK);
+	assert(handle_event(message, &netlink) == NL_OK);
 	assert(received.qdisc.interface_index == 0U);
 	assert(!netlink.event_parse_failed);
+	nlmsg_free(message);
+}
+
+static char link_name[IF_NAMESIZE];
+static struct netlink_link_event link_received;
+
+static void record_link(struct netlink *netlink, const struct netlink_link_event *event)
+{
+	(void)netlink;
+	link_received = *event;
+	(void)snprintf(link_name, sizeof(link_name), "%s", event->name);
+}
+
+/* RTM_NEWLINK reaches the link handler with the name, index and IFF_UP. */
+static void test_link_events(void)
+{
+	struct netlink netlink = { .netlink_qdisc_event = record_event,
+				   .netlink_link_event = record_link };
+	struct ifinfomsg link = { .ifi_index = 9, .ifi_flags = IFF_UP };
+	struct nl_msg *message = nlmsg_alloc_simple(RTM_NEWLINK, 0);
+
+	assert(message != NULL);
+	assert(nlmsg_append(message, &link, sizeof(link), NLMSG_ALIGNTO) == 0);
+	/* No name: the event cannot be matched, so it counts as unparsable. */
+	assert(handle_event(message, &netlink) == NL_OK);
+	assert(netlink.event_parse_failed);
+	netlink.event_parse_failed = false;
+	assert(nla_put_string(message, IFLA_IFNAME, "pppoe-wan") == 0);
+	assert(handle_event(message, &netlink) == NL_OK);
+	assert(!netlink.event_parse_failed);
+	assert(link_received.interface_index == 9U && link_received.up);
+	assert(strcmp(link_name, "pppoe-wan") == 0);
+	nlmsg_free(message);
+
+	link.ifi_flags = 0U;
+	message = nlmsg_alloc_simple(RTM_NEWLINK, 0);
+	assert(message != NULL);
+	assert(nlmsg_append(message, &link, sizeof(link), NLMSG_ALIGNTO) == 0);
+	assert(nla_put_string(message, IFLA_IFNAME, "pppoe-wan") == 0);
+	assert(handle_event(message, &netlink) == NL_OK);
+	assert(!link_received.up);
 	nlmsg_free(message);
 }
 
@@ -178,6 +219,7 @@ int main(void)
 	test_response(REPLY_NONE_INTERRUPTED);
 	test_response(REPLY_ACKNOWLEDGED);
 	test_qdisc_events();
+	test_link_events();
 	test_request(NETLINK_REQUEST_QDISC_DUMP, SEND_SUCCEEDS);
 	test_request(NETLINK_REQUEST_QDISC_DUMP, SEND_FAILS);
 	test_request(NETLINK_REQUEST_QDISC_CHANGE, SEND_SUCCEEDS);

@@ -102,11 +102,57 @@ void ustream_free(struct ustream *stream)
 	assert(0 && "the native pinger must never register a stream");
 }
 
+static unsigned int notices;
+
 void log_message(enum log_level level, const char *format, ...)
 {
 	(void)format;
 	if (level == LOG_LEVEL_WARNING)
 		warnings++;
+	if (level == LOG_LEVEL_NOTICE)
+		notices++;
+}
+
+/* pingers_reopen() reaches the session opening; links not ready keeps it closed. */
+bool links_ready(const struct daemon *daemon)
+{
+	(void)daemon;
+	return false;
+}
+
+void reflectors_active(const struct daemon *daemon, const char *targets[])
+{
+	(void)daemon;
+	(void)targets;
+}
+
+void ustream_consume(struct ustream *stream, int length)
+{
+	(void)stream;
+	(void)length;
+	assert(0 && "no child pinger runs here");
+}
+
+char *ustream_get_read_buf(struct ustream *stream, int *length)
+{
+	(void)stream;
+	(void)length;
+	assert(0 && "no child pinger runs here");
+	return NULL;
+}
+
+void ustream_set_read_blocked(struct ustream *stream, bool blocked)
+{
+	(void)stream;
+	(void)blocked;
+	assert(0 && "no child pinger runs here");
+}
+
+void ustream_fd_init(struct ustream_fd *stream, int descriptor)
+{
+	(void)stream;
+	(void)descriptor;
+	assert(0 && "no child pinger runs here");
 }
 
 size_t reflectors_find(const struct daemon *daemon, const char *target)
@@ -232,11 +278,65 @@ static void initialize(struct daemon *daemon, const struct config *config)
 	watch->channel = 0U;
 }
 
+/* The ping interface coming up retries a failed session at once and reopens one bound to an old index. */
+static void test_ping_interface_link_events(void)
+{
+	static struct daemon daemon;
+	const struct config config = { .ping_interface = "pppoe-wan",
+				       .interface_up_check_interval_us = 10U * SECOND };
+	struct daemon_pingers *pingers = &daemon.pingers;
+	struct latency *latency = &pingers->latency;
+	struct netlink_link_event event = { .interface_index = 6U,
+					    .name = "pppoe-wan",
+					    .up = true };
+	unsigned int before = notices;
+
+	initialize(&daemon, &config);
+	(void)strcpy(latency->interface, "pppoe-wan");
+	latency->active = false;
+	pingers->observation_failed = true;
+	pingers->next_attempt_us = 20U * SECOND;
+	event.up = false;
+	pingers_link_event(&daemon, &event);
+	assert(pingers->next_attempt_us == 20U * SECOND);
+	event.up = true;
+	event.name = "eth9";
+	pingers_link_event(&daemon, &event);
+	assert(pingers->next_attempt_us == 20U * SECOND);
+	event.name = "pppoe-wan";
+	pingers_link_event(&daemon, &event);
+	assert(pingers->next_attempt_us == 0U && notices == before + 1U);
+
+	/* An open session bound to index 5 sees the interface return as 6: reopen. */
+	initialize(&daemon, &config);
+	(void)strcpy(latency->interface, "pppoe-wan");
+	pingers->interface_index = 5U;
+	pingers_link_event(&daemon, &event);
+	assert(!latency->active && notices == before + 2U);
+	initialize(&daemon, &config);
+	(void)strcpy(latency->interface, "pppoe-wan");
+	pingers->interface_index = 6U;
+	pingers_link_event(&daemon, &event);
+	assert(latency->active && notices == before + 2U);
+	pingers_close(&daemon);
+
+	/* irtt binds to no interface. */
+	initialize(&daemon, &config);
+	daemon.pinger_method = PINGER_METHOD_IRTT;
+	pingers->observation_failed = true;
+	pingers->next_attempt_us = 20U * SECOND;
+	pingers_link_event(&daemon, &event);
+	assert(pingers->next_attempt_us == 20U * SECOND);
+	pingers->observation_failed = false;
+	latency->active = false;
+}
+
 int main(void)
 {
 	static struct daemon daemon;
 	const struct config config = { .interface_up_check_interval_us = 10U * SECOND };
 
+	test_ping_interface_link_events();
 	initialize(&daemon, &config);
 	handle_native_tick(&daemon.pingers.native_timer);
 	assert(timer_delay == 50);
@@ -263,8 +363,10 @@ int main(void)
 	assert(receives == 64U && records == 0U && updates == 0U);
 	receive_result = ICMP_RECEIVE_REPLY;
 	unsigned int before = warnings;
+	assert(!daemon.pingers.replied);
 	handle_native_reply(&daemon.pingers.native_watches[NATIVE_CHANNEL_IPV4].socket, ULOOP_READ);
 	assert(records == 64U && updates == 64U && warnings == before + 1U);
+	assert(daemon.pingers.replied);
 	handle_native_reply(&daemon.pingers.native_watches[NATIVE_CHANNEL_IPV4].socket, ULOOP_READ);
 	assert(records == 128U && warnings == before + 1U);
 	clock_step_us = (int64_t)SECOND;

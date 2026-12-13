@@ -384,8 +384,18 @@ int icmp_open(
 		    SO_BINDTODEVICE,
 		    interface,
 		    (socklen_t)(strlen(interface) + 1U)
-	    ) != 0 ||
-	    socket_filter(fd, family, identifier) != 0)
+	    ) != 0) {
+		(void)error_set(
+			error,
+			error_size,
+			"could not bind ICMP socket to interface %s: %s",
+			interface,
+			strerror(errno)
+		);
+		icmp_close(channel);
+		return -1;
+	}
+	if (socket_filter(fd, family, identifier) != 0)
 		goto failed;
 	if (family == AF_INET) {
 		/* A set bit drops that type: only the expected reply passes. */

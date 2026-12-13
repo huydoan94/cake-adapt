@@ -1,6 +1,7 @@
 #ifndef LATENCY_LATENCY_H_INCLUDED
 #define LATENCY_LATENCY_H_INCLUDED
 
+#include <net/if.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -47,6 +48,8 @@ struct latency {
 	/* The child pinger of settings.method: fping_ops, fping_ts_ops or irtt_ops; NULL for native. */
 	const struct child_ops *ops;
 	struct latency_settings settings;
+	/* The interface the open session sends through: ping_extra_args may choose fping's. */
+	char interface[IF_NAMESIZE];
 	bool active;
 	struct latency_child children[CONFIG_MAX_REFLECTORS];
 	size_t child_count;

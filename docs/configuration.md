@@ -49,7 +49,7 @@ name.
 | `interface` | string | *(none)* | Upload interface: the one with the root CAKE qdisc that SQM creates. Download uses `ifb4<interface>`, truncated to Linux's 15-character limit. |
 | `ul_if` | string | *(none)* | Upload interface, overriding `interface`. Must be set together with `dl_if`. |
 | `dl_if` | string | *(none)* | Download interface, overriding `interface`. Must be set together with `ul_if`. |
-| `ping_interface` | string | *(upload interface)* | Interface the pings leave through: native probes bind to it and fping gets it as `-I` (unless `ping_extra_args` names one). Set it when the upload interface has no route of its own, such as a shaper device in front of `pppoe-wan`; probes bound to such a device are all lost. Not in cake-autorate. |
+| `ping_interface` | string | *(upload interface)* | Interface the pings leave through: native probes bind to it and fping gets it as `-I` (unless `ping_extra_args` names one). Set it when the upload interface has no route of its own, such as a shaper device in front of `pppoe-wan`; probes bound to such a device are all lost, and cake-adapt logs a warning naming this option when no reply arrives before the global ping timeout. When the interface comes back (a PPPoE reconnect, for one), the pingers reopen at once. `irtt` binds to no interface and refuses a different `ping_interface`. Not in cake-autorate. |
 | `adjust_dl_shaper_rate` | boolean | `0` | Adjust the download CAKE rate. With `0` the direction is only observed. cake-autorate defaults to `1`. |
 | `adjust_ul_shaper_rate` | boolean | `0` | Adjust the upload CAKE rate. With `0` the direction is only observed. cake-autorate defaults to `1`. |
 

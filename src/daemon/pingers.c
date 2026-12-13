@@ -92,10 +92,12 @@ static bool ensure_latency_open(struct daemon *daemon)
 			"latency observation %s: targets=%zu interface=%s",
 			outcome,
 			target_count,
-			config->ping_interface
+			latency->interface
 		);
 	}
 	pingers->observation_failed = false;
+	pingers->replied = false;
+	pingers->interface_index = if_nametoindex(latency->interface);
 	pingers->next_attempt_us = 0U;
 	pingers->last_restart_us = timestamp_us;
 	return true;
@@ -120,6 +122,7 @@ bool pingers_process_sample(
 		pingers_report_failure(daemon, "unexpected reflector=%s", sample->target);
 		return false;
 	}
+	pingers->replied = true;
 
 	if (!read_clock_us(CLOCK_MONOTONIC, &processing_monotonic_us) ||
 	    (captured_response_us == NULL &&
@@ -292,6 +295,38 @@ void pingers_reopen(struct daemon *daemon)
 	pingers_close(daemon);
 	pingers->next_attempt_us = 0U;
 	(void)pingers_watch(daemon);
+}
+
+void pingers_link_event(struct daemon *daemon, const struct netlink_link_event *event)
+{
+	struct daemon_pingers *pingers = &daemon->pingers;
+	const struct latency *latency = &pingers->latency;
+
+	/* irtt binds to no interface. */
+	if (daemon->pinger_method == PINGER_METHOD_IRTT || !event->up ||
+	    (strcmp(event->name, latency->interface) != 0 &&
+	     strcmp(event->name, daemon->config->ping_interface) != 0))
+		return;
+	if (pingers->observation_failed) {
+		if (pingers->next_attempt_us != 0U)
+			log_message(
+				LOG_LEVEL_NOTICE,
+				"ping interface %s is up; retrying the pingers",
+				event->name
+			);
+		pingers->next_attempt_us = 0U;
+		return;
+	}
+	/* A PPPoE reconnect, for one, brings the interface back with a new index. */
+	if (latency_is_open(latency) && pingers->interface_index != 0U &&
+	    event->interface_index != pingers->interface_index) {
+		log_message(
+			LOG_LEVEL_NOTICE,
+			"ping interface %s returned with a new index; reopening the pingers",
+			event->name
+		);
+		pingers_reopen(daemon);
+	}
 }
 
 void pingers_restart(struct daemon *daemon, uint64_t timestamp_us)

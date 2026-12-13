@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+struct netlink_link_event;
+
 struct daemon;
 
 /* One pinger child: uloop drives both its output stream and its exit. */
@@ -44,6 +46,10 @@ struct daemon_pingers {
 	struct uloop_timeout failure_timer;
 	bool observation_failed;
 	bool response_clock_failed;
+	/* A reply has arrived since the session opened; none hints at an unrouted interface. */
+	bool replied;
+	/* The session interface's index when it opened; 0 when unknown. */
+	unsigned int interface_index;
 	/* Stopped while CAKE was missing; restarted with setup grace. */
 	bool suspended;
 	uint64_t last_response_us;
@@ -70,6 +76,9 @@ void pingers_resume(struct daemon *daemon, uint64_t timestamp_us);
 
 /* Restart now with the current reflectors, as after a rotation. */
 void pingers_reopen(struct daemon *daemon);
+
+/* The ping interface came up: retry a failed session now, or reopen one bound to its old index. */
+void pingers_link_event(struct daemon *daemon, const struct netlink_link_event *event);
 
 void pingers_restart(struct daemon *daemon, uint64_t timestamp_us);
 

@@ -285,6 +285,9 @@ fails({ reflectors: [ 'example.com' ], no_pingers: '1' }, 'reflectors', 'numeric
 fails({ pinger_method: 'native-ts', reflectors: [ '::1' ], no_pingers: '1' }, 'reflectors', 'IPv4-only');
 ok({ pinger_method: 'irtt', irtt_session_duration_m: '5' });
 fails({ pinger_method: 'irtt', irtt_session_duration_m: '0' }, 'irtt_session_duration_m', 'must be positive for irtt');
+ok({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', ping_interface: 'eth0' });
+fails({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', ping_interface: 'pppoe-wan' }, 'ping_interface', "does not apply to pinger_method 'irtt'");
+ok({ pinger_method: 'fping', interface: 'eth0', ping_interface: 'pppoe-wan' });
 ok({ pinger_method: 'fping', irtt_session_duration_m: '0' });
 fails({ reflectors: [] }, 'reflectors', 'at least one reflector is required');
 fails({ reflectors: undefined }, 'reflectors', 'at least one reflector is required');

@@ -59,6 +59,8 @@ safety:
 - There is no `startup_wait_s`. cake-adapt follows CAKE through kernel
   `RTM_NEWQDISC`/`RTM_DELQDISC` events. While either qdisc is missing, the
   pingers stop and control is suspended; it resumes when the qdisc returns.
+  `RTM_NEWLINK` events for the ping interface reopen failed pingers at once,
+  or reopen pingers bound to an interface that returned with a new index.
 - Achieved rates come from the CAKE qdiscs' own byte counters, read with the
   rest of the CAKE state in one rtnetlink dump, instead of from interface
   statistics files.

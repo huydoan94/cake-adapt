@@ -25,6 +25,7 @@ static void update_activity(struct daemon *daemon, uint64_t timestamp_us)
 {
 	struct controller_activity *activity = &daemon->activity;
 	const struct daemon_pingers *pingers = &daemon->pingers;
+	const struct latency *latency = &pingers->latency;
 	const struct daemon_links *links = &daemon->links;
 	const struct links_direction *download = &links->directions[DIRECTION_DOWNLOAD];
 	const struct links_direction *upload = &links->directions[DIRECTION_UPLOAD];
@@ -77,6 +78,16 @@ static void update_activity(struct daemon *daemon, uint64_t timestamp_us)
 			"Warning: Configured global ping response timeout: %.3f seconds exceeded.",
 			us_to_sec_decimal(activity_config->global_timeout_us)
 		);
+		/* Probes bound to an interface without a route of its own are all lost. */
+		if (!pingers->replied && daemon->pinger_method != PINGER_METHOD_IRTT) {
+			log_message(
+				LOG_LEVEL_WARNING,
+				"no ping reply through interface %s since the pingers started; if it"
+				" has no route of its own (an IFB or shaper device, for one), set"
+				" ping_interface to the routed interface",
+				latency->interface
+			);
+		}
 	}
 	if (output.state_changed) {
 		if (activity->state == CONTROLLER_ACTIVITY_RUNNING) {

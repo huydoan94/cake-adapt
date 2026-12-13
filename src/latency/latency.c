@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -81,6 +82,13 @@ int latency_open(
 {
 	const struct latency_settings *settings = &latency->settings;
 
+	/* fping_open() replaces it when ping_extra_args chooses fping's interface. */
+	(void)snprintf(
+		latency->interface,
+		sizeof(latency->interface),
+		"%s",
+		settings->interface != NULL ? settings->interface : ""
+	);
 	if (pinger_is_native(settings->method)) {
 		if (native_open(
 			    &latency->native,

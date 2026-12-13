@@ -133,6 +133,15 @@ static int validate_pinger(const struct config *config, char *error, size_t erro
 			}
 		}
 	}
+	/* Loading resolves an empty ping_interface to the upload interface (config.c). */
+	if (method == PINGER_METHOD_IRTT && config->ping_interface[0] != '\0' &&
+	    strcmp(config->ping_interface, config->interface) != 0) {
+		return error_set(
+			error,
+			error_size,
+			"option 'ping_interface' does not apply to pinger_method 'irtt', which binds to no interface"
+		);
+	}
 	/* Only a shared echo delay needs attributing to a direction. */
 	if (config->tcp_delay_attribution && !pinger_shared_delay(method)) {
 		return error_set(

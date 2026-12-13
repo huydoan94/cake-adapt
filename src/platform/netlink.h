@@ -43,6 +43,13 @@ struct netlink_qdisc_option {
 	size_t size;
 };
 
+/* An interface created or changed (RTM_NEWLINK); name is valid during the callback. */
+struct netlink_link_event {
+	unsigned int interface_index;
+	const char *name;
+	bool up;
+};
+
 struct netlink;
 
 /* Like a uloop callback: the owner finds itself with container_of(). */
@@ -51,11 +58,14 @@ typedef void (*qdisc_event_handler)(
 	const struct netlink_qdisc_event *event
 );
 
+typedef void (*link_event_handler)(struct netlink *netlink, const struct netlink_link_event *event);
+
 struct netlink {
 	struct nl_sock *socket;
 	struct nl_sock *events;
-	/* Set by the owner before netlink_subscribe_qdiscs(). */
+	/* Set by the owner before netlink_subscribe_qdiscs(); the link handler may stay NULL. */
 	qdisc_event_handler netlink_qdisc_event;
+	link_event_handler netlink_link_event;
 	bool event_parse_failed;
 };
 

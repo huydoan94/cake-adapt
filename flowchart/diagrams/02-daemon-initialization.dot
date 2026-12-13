@@ -8,7 +8,7 @@ digraph G {
   reflectors [label="reflectors_start\ntrackers, optional shuffle, health windows",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
   clocks [label="seed reflector, response and\npinger clocks; state = RUNNING",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
   uloop [label="uloop_init",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
-  events [label="links_watch_events\nsubscribe RTNLGRP_TC",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
+  events [label="links_watch_events\nsubscribe RTNLGRP_TC + LINK",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
   publish [label="publish_start\nstart the ubus thread\n(signals blocked)",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
   timers [label="traffic timer\nreflector health timer",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];
   first [label="links_observe\napply_traffic_cadence",shape=box,style="rounded,filled",fillcolor="#e9f2ff",color="#3676b9"];

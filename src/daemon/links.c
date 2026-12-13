@@ -462,6 +462,11 @@ static void handle_qdisc_events(struct uloop_fd *descriptor, unsigned int events
 	}
 }
 
+static void process_link_event(struct netlink *netlink, const struct netlink_link_event *event)
+{
+	pingers_link_event(__extension__ container_of(netlink, struct daemon, netlink), event);
+}
+
 int links_watch_events(struct daemon *daemon)
 {
 	struct uloop_fd *events = &daemon->links.qdisc_events;
@@ -470,6 +475,7 @@ int links_watch_events(struct daemon *daemon)
 
 	events->cb = handle_qdisc_events;
 	netlink->netlink_qdisc_event = process_qdisc_event;
+	netlink->netlink_link_event = process_link_event;
 	if (netlink_subscribe_qdiscs(netlink, error, sizeof(error)) != 0) {
 		log_message(LOG_LEVEL_ERROR, "%s", error);
 		return -1;

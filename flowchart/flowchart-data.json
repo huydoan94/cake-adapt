@@ -529,7 +529,7 @@
         },
         {
           "id": "events",
-          "label": "links_watch_events\nsubscribe RTNLGRP_TC",
+          "label": "links_watch_events\nsubscribe RTNLGRP_TC + LINK",
           "kind": "process"
         },
         {
@@ -946,14 +946,15 @@
         "src/daemon/links.c:process_qdisc_event",
         "src/daemon/links.c:event_direction",
         "src/platform/netlink.c:netlink_receive_qdisc_events",
-        "src/platform/netlink.c:handle_qdisc_event"
+        "src/platform/netlink.c:handle_event"
       ],
       "notes": [
         "Only root qdisc events are considered. Events are matched to a direction by the cached interface index.",
         "An unknown index falls back to if_nametoindex, which covers a recreated interface (for example a new ifb4<if>). The new index is cached and the MTU is marked for re-reading.",
         "A bandwidth change sends RTM_NEWQDISC with the existing handle. It is ignored, so the daemon's own writes never trigger rediscovery.",
         "Removing CAKE suspends that direction and stops the pingers. A newly created qdisc triggers an immediate traffic cycle instead of waiting for the next tick.",
-        "A truncated event payload is rejected before dispatch. A failure on the event socket itself is fatal: lifecycle tracking would otherwise be silently lost."
+        "A truncated event payload is rejected before dispatch. A failure on the event socket itself is fatal: lifecycle tracking would otherwise be silently lost.",
+        "The same socket carries RTM_NEWLINK (RTNLGRP_LINK). When ping_interface comes up, pingers_link_event retries failed pingers at the next tick, or reopens a session whose interface returned with a new index."
       ],
       "nodes": [
         {
@@ -978,7 +979,7 @@
         },
         {
           "id": "parse",
-          "label": "handle_qdisc_event\nparse tcmsg (reject truncated)",
+          "label": "handle_event\nRTM_NEWLINK → link handler;\nqdisc: parse tcmsg (reject truncated)",
           "kind": "process"
         },
         {
