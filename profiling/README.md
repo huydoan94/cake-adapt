@@ -8,6 +8,33 @@ product.
 
 Older entries use `upload_ack_share_min`, now named `ul_congest_ack_share`.
 
+## 2026-12-01-evening-replay
+
+Router evenings (fping 11-20, native 11-30) replayed through 1.0.5 on VM .2.
+
+| Check | fping | native |
+|---|---|---|
+| Delay rise = router (±100 µs) | 99.4% | 99.97% |
+| Bufferbloat flags, router / replay (replay lacks the TCP-queue split) | 1,454 / 977 | 172 / 84 |
+| DL delay p95 idle / loaded (ms) | 12.9 / 32.9 | 12.8 / 12.4 |
+
+- Verdict: detection unchanged; the loaded gap is far beyond pinger error.
+- Limits: one window each, different days.
+
+## 2026-11-27-fping-native
+
+fping against native on VM .2, error against the wire, 3 rounds; round 2 with a router-like LAN (bridge, NAT, UDP flood, pinned CPUs).
+
+| Phase | fping error p50 / p95 (µs) | native |
+|---|---|---|
+| idle | 47 / 134 | 14 / 62 |
+| local traffic | 42 / 159 | 17 / 107 |
+| download | 292 / 2,675 | 234 / 3,035 |
+
+- Cause: fping reads its send time before `sendto()`; native uses the kernel's qdisc stamp.
+- Controller: no consistent difference in delay rise or flags.
+- Lessons: taking VM CPUs offline breaks shaping (pin instead); turn idle sleep off for LAN-only phases.
+
 ## 2026-11-26-native-loss
 
 The routers' MQTT captures suggested native probes lose 1-3% of replies against fping's 0.1%. A capture on a router's WAN showed the replies arriving and being used: the daemon's `mqtt_submit()` dropped the DATA line when its `trylock` met the sender thread, just woken by the TCP_QUEUE line written before it (292 of 311 missing DATA records had their TCP_QUEUE record). Cadence, packet bytes, sends, socket drops and receive stamps all matched fping or the wire. Fix: wait for the lock; the unit test fails on the old code. Separately, many reflectors never answer ICMP timestamp queries, which matters only for `native-ts`.
