@@ -51,6 +51,8 @@ struct config {
 	char ingress_interface[IF_NAMESIZE];
 	char ul_if[IF_NAMESIZE];
 	char dl_if[IF_NAMESIZE];
+	/* The pingers' interface; empty in UCI means the upload interface. */
+	char ping_interface[IF_NAMESIZE];
 	char config_file[CONFIG_STRING_SIZE];
 	char log_file_path_override[CONFIG_STRING_SIZE];
 	char pinger_method[CONFIG_STRING_SIZE];

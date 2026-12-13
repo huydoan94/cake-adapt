@@ -105,6 +105,7 @@ void log_cpu(const struct cpu_sample *sample, const struct cpu_busy *usage);
 
 void log_cpu_raw(const struct cpu_sample *sample);
 
-void log_shaper(const char *interface, uint64_t rate_bps);
+/* cake-autorate's tc command line; kind names the root found: cake or cake_mq. */
+void log_shaper(const char *interface, const char *kind, uint64_t rate_bps);
 
 #endif

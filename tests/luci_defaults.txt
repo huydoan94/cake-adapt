@@ -24,6 +24,7 @@ tcp_ts_request=0
 interface=
 ul_if=
 dl_if=
+ping_interface=
 config_file=
 log_file_path_override=
 pinger_method=native

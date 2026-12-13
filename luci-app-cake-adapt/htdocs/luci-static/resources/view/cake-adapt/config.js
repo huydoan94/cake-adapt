@@ -101,7 +101,7 @@ const scales = {
 /* Longest text the daemon takes: it refuses a value of this size or more (config.h). */
 const IFNAME_SIZE = 16, STRING_SIZE = 512, REFLECTOR_SIZE = 256, MAX_REFLECTORS = 64;
 const textSizes = {
-	interface: IFNAME_SIZE, ul_if: IFNAME_SIZE, dl_if: IFNAME_SIZE,
+	interface: IFNAME_SIZE, ul_if: IFNAME_SIZE, dl_if: IFNAME_SIZE, ping_interface: IFNAME_SIZE,
 	pinger_method: STRING_SIZE,
 	mqtt_host: STRING_SIZE, mqtt_topic: STRING_SIZE, mqtt_username: STRING_SIZE,
 	mqtt_password: STRING_SIZE, mqtt_ca_file: STRING_SIZE
@@ -494,6 +494,8 @@ return view.extend({
 		o = s.taboption('general', form.Value, 'ul_if', _('Upload interface'),
 			_('With Download interface, overrides Interface for other layouts.'));
 		o = s.taboption('general', form.Value, 'dl_if', _('Download interface'));
+		o = s.taboption('general', form.Value, 'ping_interface', _('Probe interface'),
+			_('Interface the pings leave through; empty uses the upload interface. Set it when that interface has no route of its own, such as a shaper device in front of pppoe-wan.'));
 		o = s.taboption('general', form.Flag, 'adjust_dl_shaper_rate', _('Adjust download'),
 			_('Off only observes; on adjusts the download CAKE.'));
 		o = s.taboption('general', form.Flag, 'adjust_ul_shaper_rate', _('Adjust upload'));

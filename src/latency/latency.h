@@ -29,7 +29,7 @@ struct latency_child {
 /* What every session runs; the strings are borrowed from the validated configuration. */
 struct latency_settings {
 	enum pinger_method method;
-	/* fping's default -I; ping_extra_args may override it. */
+	/* Native probes bind to it; fping's default -I, which ping_extra_args may override. */
 	const char *interface;
 	const char *extra_arguments;
 	const char *prefix;

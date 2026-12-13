@@ -60,6 +60,17 @@ static int copy_option(
 	return 0;
 }
 
+/*
+ * Probes leave through the upload interface unless ping_interface names
+ * another: an upload CAKE on a shaper device in front of the routed interface
+ * (an IFB, say) has no route of its own, so probes bound to it are lost.
+ */
+static void resolve_ping_interface(struct config *config)
+{
+	if (config->ping_interface[0] == '\0')
+		memcpy(config->ping_interface, config->interface, sizeof(config->ping_interface));
+}
+
 static int resolve_interfaces(struct config *config, char *error, size_t error_size)
 {
 	bool upload_configured = config->ul_if[0] != '\0';
@@ -78,10 +89,12 @@ static int resolve_interfaces(struct config *config, char *error, size_t error_s
 		config->interface_overridden = config->interface[0] != '\0';
 		memcpy(config->interface, config->ul_if, sizeof(config->interface));
 		memcpy(config->ingress_interface, config->dl_if, sizeof(config->ingress_interface));
+		resolve_ping_interface(config);
 		return 0;
 	}
 
 	config->ingress_interface[0] = '\0';
+	resolve_ping_interface(config);
 	if (config->interface[0] == '\0')
 		return 0;
 

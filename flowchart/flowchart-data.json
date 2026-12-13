@@ -1134,7 +1134,7 @@
       "notes": [
         "Pingers start only while both CAKE qdiscs are available. A new session waits until uloop has reaped the previous children, as cake-autorate does before restarting. Native probes own sockets and timers, with no child processes.",
         "native/native-ts are opt-in pending the live comparison. Numeric addresses only; no prefix or extra arguments. Requests expire after 10 s. Delayed timers send once rather than catching up; reply callbacks process at most 64 datagrams.",
-        "fping runs as [ping_prefix_string…] /usr/bin/fping [ping_extra_args…] -I <ul_if> --timestamp --loop --period <interval> --interval <interval ÷ targets> --timeout 10000 <targets>. -I is omitted when ping_extra_args already selects an interface.",
+        "fping runs as [ping_prefix_string…] /usr/bin/fping [ping_extra_args…] -I <ping_interface, default ul_if> --timestamp --loop --period <interval> --interval <interval ÷ targets> --timeout 10000 <targets>. -I is omitted when ping_extra_args already selects an interface.",
         "fping RTT is split evenly into download and upload OWD (RTT/2 each). ICMP_TIMESTAMP keeps fping's raw bracketed token for log compatibility.",
         "Each child gets its own process group. Stopping sends SIGTERM to the group; a 500 ms timer escalates to SIGKILL.",
         "A parse error or an unknown reflector reports latency as degraded once, then restarts from the loop. A stream cannot be freed inside its own read callback."
@@ -1162,7 +1162,7 @@
         },
         {
           "id": "native",
-          "label": "native_open + icmp_open\nbind interface; filter ID/type;\ntime64 kernel send and receive timestamps",
+          "label": "native_open + icmp_open\nbind ping_interface; filter ID/type;\ntime64 kernel send and receive timestamps",
           "kind": "process"
         },
         {

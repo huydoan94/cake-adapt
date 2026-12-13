@@ -63,7 +63,7 @@
 <title>native</title>
 <path fill="#e9f2ff" stroke="#3676b9" stroke-width="1.2" d="M445.26,-591.64C445.26,-591.64 236.95,-591.64 236.95,-591.64 230.95,-591.64 224.95,-585.64 224.95,-579.64 224.95,-579.64 224.95,-551.08 224.95,-551.08 224.95,-545.08 230.95,-539.08 236.95,-539.08 236.95,-539.08 445.26,-539.08 445.26,-539.08 451.26,-539.08 457.26,-545.08 457.26,-551.08 457.26,-551.08 457.26,-579.64 457.26,-579.64 457.26,-585.64 451.26,-591.64 445.26,-591.64"/>
 <text xml:space="preserve" text-anchor="middle" x="341.1" y="-575.26" font-family="Arial" font-size="11.00">native_open + icmp_open</text>
-<text xml:space="preserve" text-anchor="middle" x="341.1" y="-562.06" font-family="Arial" font-size="11.00">bind interface; filter ID/type;</text>
+<text xml:space="preserve" text-anchor="middle" x="341.1" y="-562.06" font-family="Arial" font-size="11.00">bind ping_interface; filter ID/type;</text>
 <text xml:space="preserve" text-anchor="middle" x="341.1" y="-548.86" font-family="Arial" font-size="11.00">time64 kernel send and receive timestamps</text>
 </g>
 <!-- method&#45;&gt;native -->

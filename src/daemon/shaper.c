@@ -8,6 +8,7 @@
 #include "common/rate.h"
 #include "logging/log.h"
 #include "logging/records.h"
+#include "constants/cake.h"
 #include "constants/controller.h"
 #include "constants/options.h"
 #include "constants/states.h"
@@ -36,6 +37,12 @@ void shaper_update_compensation(struct daemon *daemon)
 	controller_set_serialization_compensation(&shaper->controller, wire_packet_bits);
 }
 
+/* The kind of root a change names; before CAKE is first found, plain cake. */
+static const char *shaper_kind(const struct cake_observation *cake)
+{
+	return cake->kind != NULL ? cake->kind : QDISC_KIND;
+}
+
 static void apply_bandwidth(
 	struct daemon *daemon,
 	struct links_direction *direction,
@@ -50,7 +57,7 @@ static void apply_bandwidth(
 	char error[ERROR_SIZE] = { 0 };
 
 	if (daemon->config->output_cake_changes)
-		log_shaper(direction->interface, desired_rate_bps);
+		log_shaper(direction->interface, shaper_kind(&direction->cake), desired_rate_bps);
 
 	if (cake_set_bandwidth(
 		    &daemon->netlink,
@@ -152,7 +159,7 @@ void shaper_update(
 		/* cake-autorate's first set_shaper_rates() reports a non-adjusted base rate too. */
 		if (!shaper->initial_shaper_reported && !limits->adjust &&
 		    config->output_cake_changes) {
-			log_shaper(link->interface, limits->base_rate_bps);
+			log_shaper(link->interface, shaper_kind(&link->cake), limits->base_rate_bps);
 			log_message(
 				LOG_LEVEL_DEBUG,
 				"adjust_%s_shaper_rate set to 0 in config, so skipping the corresponding tc qdisc change call.",

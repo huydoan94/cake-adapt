@@ -413,12 +413,13 @@ void log_cpu_raw(const struct cpu_sample *sample)
 	}
 }
 
-void log_shaper(const char *interface, uint64_t rate_bps)
+void log_shaper(const char *interface, const char *kind, uint64_t rate_bps)
 {
 	write_formatted_record(
 		RECORD_SHAPER,
-		"tc qdisc change root dev %s cake bandwidth %" PRIu64 "Kbit",
+		"tc qdisc change root dev %s %s bandwidth %" PRIu64 "Kbit",
 		interface,
+		kind,
 		bit_to_kbit(rate_bps)
 	);
 }

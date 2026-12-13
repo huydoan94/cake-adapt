@@ -92,7 +92,7 @@ static bool ensure_latency_open(struct daemon *daemon)
 			"latency observation %s: targets=%zu interface=%s",
 			outcome,
 			target_count,
-			config->interface
+			config->ping_interface
 		);
 	}
 	pingers->observation_failed = false;
@@ -310,7 +310,7 @@ void pingers_prepare(struct daemon *daemon, uint64_t start_us)
 	const struct config *config = daemon->config;
 	const struct latency_settings settings = {
 		.method = daemon->pinger_method,
-		.interface = config->interface,
+		.interface = config->ping_interface,
 		.extra_arguments = config->ping_extra_args,
 		.prefix = config->ping_prefix_string,
 		.reflector_ping_interval_us = config->reflector_ping_interval_us,

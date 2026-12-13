@@ -2,6 +2,7 @@
 
 #include "logging/log.h"
 #include "logging/records.h"
+#include "constants/cake.h"
 #include "constants/units.h"
 
 #include <assert.h>
@@ -509,7 +510,8 @@ static void test_cake_autorate_headers_and_record_format(void)
 	log_data(&data_record);
 	log_summary(&summary_record);
 	log_reflector(&reflector_record);
-	log_shaper("eth1", 28000U * KILOBIT);
+	log_shaper("eth1", QDISC_KIND, 28000U * KILOBIT);
+	log_shaper("eth2", QDISC_KIND_MQ, 30000U * KILOBIT);
 	log_system_message("Started test process");
 	log_close();
 
@@ -532,6 +534,11 @@ static void test_cake_autorate_headers_and_record_format(void)
 	record_line = strstr(contents, "\nREFLECTOR; ");
 	assert(record_line != NULL);
 	assert_record_delimiter_count(record_line + 1, 16U);
+	/* A cake_mq root is named as such; plain cake keeps cake-autorate's line. */
+	assert(strstr(contents, "; tc qdisc change root dev eth1 cake bandwidth 28000Kbit\n") !=
+	       NULL);
+	assert(strstr(contents, "; tc qdisc change root dev eth2 cake_mq bandwidth 30000Kbit\n") !=
+	       NULL);
 
 	field_start = strchr(load_line, ';');
 	assert(field_start != NULL);
@@ -951,7 +958,7 @@ static void test_disabled_output_skips_formatting_clocks(void)
 	clock_reads = 0U;
 	syslog_count = 0U;
 	log_load(&load);
-	log_shaper("wan", 1000U * KILOBIT);
+	log_shaper("wan", QDISC_KIND, 1000U * KILOBIT);
 	log_message(LOG_LEVEL_DEBUG, "unused debug sample");
 	log_message(LOG_LEVEL_INFO, "unused information");
 	log_tick();
@@ -989,7 +996,7 @@ static void test_mqtt_without_file(void)
 	log_load(&(struct log_load_record){ .achieved_rate_bps[DIRECTION_DOWNLOAD] = 1000U });
 	assert(test_mqtt_count == 4U);
 	assert(strncmp(test_mqtt_line, "LOAD;", 5U) == 0);
-	log_shaper("eth0", 2000000U);
+	log_shaper("eth0", QDISC_KIND, 2000000U);
 	assert(test_mqtt_count == 5U);
 	assert(strncmp(test_mqtt_line, "SHAPER;", 7U) == 0);
 	log_close();

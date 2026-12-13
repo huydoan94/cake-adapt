@@ -105,6 +105,7 @@ static void test_supported_option_names(void)
 	bool found_adjust_download = false;
 	bool found_download_interface = false;
 	bool found_ping_arguments = false;
+	bool found_ping_interface = false;
 	bool found_ul_congest_ack_share = false;
 	bool found_upload_interface = false;
 	size_t index;
@@ -117,6 +118,7 @@ static void test_supported_option_names(void)
 					strcmp(name, "adjust_dl_shaper_rate") == 0;
 		found_download_interface = found_download_interface || strcmp(name, "dl_if") == 0;
 		found_ping_arguments = found_ping_arguments || strcmp(name, "ping_extra_args") == 0;
+		found_ping_interface = found_ping_interface || strcmp(name, "ping_interface") == 0;
 		found_ul_congest_ack_share = found_ul_congest_ack_share ||
 					     strcmp(name, "ul_congest_ack_share") == 0;
 		found_upload_interface = found_upload_interface || strcmp(name, "ul_if") == 0;
@@ -124,6 +126,7 @@ static void test_supported_option_names(void)
 	assert(found_adjust_download);
 	assert(found_download_interface);
 	assert(found_ping_arguments);
+	assert(found_ping_interface);
 	assert(found_ul_congest_ack_share);
 	assert(found_upload_interface);
 	assert(config_option_name(config_option_count()) == NULL);
@@ -137,6 +140,7 @@ static void test_interface_resolution(void)
 	assert(resolve_interfaces(&config, error, sizeof(error)) == 0);
 	assert(strcmp(config.interface, "eth0") == 0);
 	assert(strcmp(config.ingress_interface, "ifb4eth0") == 0);
+	assert(strcmp(config.ping_interface, "eth0") == 0);
 	assert(!config.interface_overridden);
 
 	config = (struct config){ .interface = "eth0", .ul_if = "wan", .dl_if = "download" };
@@ -149,7 +153,21 @@ static void test_interface_resolution(void)
 	assert(resolve_interfaces(&config, error, sizeof(error)) == 0);
 	assert(strcmp(config.interface, "wan") == 0);
 	assert(strcmp(config.ingress_interface, "download") == 0);
+	assert(strcmp(config.ping_interface, "wan") == 0);
 	assert(!config.interface_overridden);
+
+	/* An upload CAKE on an unrouted shaper device: probes leave through pppoe-wan. */
+	config = (struct config){ .ul_if = "shaper0",
+				  .dl_if = "ifb4wan",
+				  .ping_interface = "pppoe-wan" };
+	assert(resolve_interfaces(&config, error, sizeof(error)) == 0);
+	assert(strcmp(config.interface, "shaper0") == 0);
+	assert(strcmp(config.ping_interface, "pppoe-wan") == 0);
+
+	config = (struct config){ .interface = "eth0", .ping_interface = "eth1" };
+	assert(resolve_interfaces(&config, error, sizeof(error)) == 0);
+	assert(strcmp(config.ingress_interface, "ifb4eth0") == 0);
+	assert(strcmp(config.ping_interface, "eth1") == 0);
 
 	config = (struct config){ .interface = "eth0", .ul_if = "wan" };
 	assert(resolve_interfaces(&config, error, sizeof(error)) != 0);

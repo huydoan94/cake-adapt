@@ -39,6 +39,7 @@
 #define OPTION_INTERFACE "interface"
 #define OPTION_UPLOAD_INTERFACE "ul_if"
 #define OPTION_DOWNLOAD_INTERFACE "dl_if"
+#define OPTION_PING_INTERFACE "ping_interface"
 #define OPTION_CONFIG_FILE "config_file"
 #define OPTION_LOG_FILE_PATH_OVERRIDE "log_file_path_override"
 #define OPTION_PINGER_METHOD "pinger_method"
