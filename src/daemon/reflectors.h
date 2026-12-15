@@ -22,6 +22,14 @@ struct reflector_recent_delay {
 	int64_t previous_us;
 };
 
+/* A reflector's latest reply; kept while it stands by, for the status reply. */
+struct reflector_last_reply {
+	bool valid;
+	uint64_t response_us;
+	int64_t rtt_us;
+	int64_t delay_us[DIRECTION_COUNT];
+};
+
 struct daemon_reflectors {
 	/* Shared by every health record below. */
 	struct reflector_health_config health_config;
@@ -29,6 +37,8 @@ struct daemon_reflectors {
 	/* Indexed by pinger slot; order maps a slot to its reflector. */
 	struct reflector_health health[CONFIG_MAX_REFLECTORS];
 	struct reflector_recent_delay recent[CONFIG_MAX_REFLECTORS];
+	/* Indexed by reflector, as the trackers. */
+	struct reflector_last_reply last[CONFIG_MAX_REFLECTORS];
 	size_t order[CONFIG_MAX_REFLECTORS];
 	struct uloop_interval health_timer;
 	bool clock_failed;

@@ -137,7 +137,21 @@ arguments), answered from a snapshot taken every traffic tick; no history.
 		"bufferbloat": false,
 		"tcp_queue_us": 1200
 	},
-	"upload": { "...": "same fields as download" }
+	"upload": { "...": "same fields as download" },
+	"health_window": 4,
+	"reflectors": [
+		{
+			"address": "1.1.1.1",
+			"active": true,
+			"missed": 0,
+			"rtt_us": 21300,
+			"baseline_rtt_us": 20800,
+			"download_delay_us": 300,
+			"upload_delay_us": 200,
+			"reply_age_us": 140000
+		},
+		{ "address": "9.9.9.9", "active": false }
+	]
 }
 ```
 
@@ -151,6 +165,9 @@ arguments), answered from a snapshot taken every traffic tick; no history.
 | `bufferbloat` | true while congestion is detected |
 | `tcp_queue_us` | only while the eBPF estimate is valid |
 | no CAKE | only `interface` and `available: false` |
+| `reflectors` | active ones in pinger slot order, then the standbys in turn |
+| `missed` | an active reflector's missed health checks of the last `health_window` |
+| `rtt_us` … `reply_age_us` | its latest reply (one-way delays summed, the baselines, each direction's added delay, its age), kept while it stands by; absent before one |
 
 Threading: libubus can block without a timeout, so one thread of its own owns
 the connection (not on the event loop); the main thread only copies the

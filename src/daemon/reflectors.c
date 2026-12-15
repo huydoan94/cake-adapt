@@ -117,10 +117,20 @@ void reflectors_record(
 )
 {
 	struct daemon_reflectors *reflectors = &daemon->reflectors;
-	struct latency_tracker *tracker = &reflectors->trackers[reflectors->order[slot]];
+	size_t reflector = reflectors->order[slot];
+	struct latency_tracker *tracker = &reflectors->trackers[reflector];
+	struct reflector_last_reply *last = &reflectors->last[reflector];
 
 	tracker_update(tracker, sample, observation);
 	tracker_update_delta_ewma(tracker, shaper_low_load(daemon), observation);
+	*last = (struct reflector_last_reply){
+		.valid = true,
+		.response_us = response_us,
+		.rtt_us = observation->owd_us[DIRECTION_DOWNLOAD] +
+			  observation->owd_us[DIRECTION_UPLOAD],
+		.delay_us[DIRECTION_DOWNLOAD] = observation->owd_delta_us[DIRECTION_DOWNLOAD],
+		.delay_us[DIRECTION_UPLOAD] = observation->owd_delta_us[DIRECTION_UPLOAD],
+	};
 	recent_delay_add(
 		&reflectors->recent[slot],
 		max_i64(observation->owd_delta_us[DIRECTION_DOWNLOAD] +

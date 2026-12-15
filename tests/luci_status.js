@@ -300,7 +300,9 @@ const calls = (text, name) => {
 	return found;
 };
 const nodeLists = [ 'svg', 'panes', 'Object.values(buttons)', 'entries.map((entry) => entry.node)' ];
-const safe = (arg) => arg.startsWith('[') || arg.startsWith('E(') || nodeLists.includes(arg);
+/* A list mapped to elements made by E() is an array of nodes too. */
+const safe = (arg) => arg.startsWith('[') || arg.startsWith('E(') || nodeLists.includes(arg) ||
+	/\.map\(\(\w+\) => E\(/.test(arg);
 const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 let scanned = 0;
 
@@ -322,6 +324,22 @@ assert.ok(!/innerHTML/.test(src), 'no innerHTML');
 for (const bad of [ "E('p', problem)", "E('td', { 'class': 'td' }, c)", "dom.content(details, this.text(x))" ])
 	assert.ok(calls(bad, bad.startsWith('dom') ? 'dom.content' : 'E').some((args) =>
 		!safe(bad.startsWith('dom') ? args[1] : args[1].startsWith('{') ? args[2] : args[1])), bad);
+
+/* Reflector rows: an active one with its missed checks, a standby keeps its last reply, one never heard is dashes. */
+assert.strictEqual(v.delay(-20), '0.0 ms', 'no negative zero');
+assert.strictEqual(v.delay(-150), '-0.1 ms');
+assert.strictEqual(v.replyAge(140000), '140 ms ago');
+assert.strictEqual(v.replyAge(42e6), '42 s ago');
+assert.strictEqual(v.replyAge(185e6), '3 min ago');
+assert.strictEqual(v.replyAge(7300e6), '2 h ago');
+assert.deepStrictEqual(v.reflectorCells({ address: '1.1.1.1', active: true, missed: 1, rtt_us: 21300,
+	baseline_rtt_us: 20800, download_delay_us: 300, upload_delay_us: -20, reply_age_us: 140000 }, 4),
+	[ '1.1.1.1', 'Active', '21.3 ms', '20.8 ms', '0.3 ms / 0.0 ms', '140 ms ago', '1 of 4' ]);
+assert.deepStrictEqual(v.reflectorCells({ address: '9.9.9.9', active: false, rtt_us: 19900,
+	baseline_rtt_us: 19700, download_delay_us: 100, upload_delay_us: 100, reply_age_us: 185e6 }, 4),
+	[ '9.9.9.9', 'Standby', '19.9 ms', '19.7 ms', '0.1 ms / 0.1 ms', '3 min ago', '–' ]);
+assert.deepStrictEqual(v.reflectorCells({ address: '8.8.8.8', active: true, missed: 0 }, 4),
+	[ '8.8.8.8', 'Active', '–', '–', '–', '–', '0 of 4' ]);
 
 /* A section is enabled as the daemon reads the flag. */
 for (const value of [ '1', 'true', 'TRUE', 'yes', 'on', 'On', 'enabled' ])

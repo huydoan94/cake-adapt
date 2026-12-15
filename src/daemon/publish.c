@@ -7,6 +7,7 @@
 #include "common/convert.h"
 #include "logging/log.h"
 #include "platform/ubus.h"
+#include "constants/options.h"
 #include "constants/program.h"
 #include "constants/states.h"
 #include "constants/ubus.h"
@@ -23,6 +24,8 @@
 /* What the status reply carries besides the snapshot; fixed while the object is served. */
 struct publish_identity {
 	char interface[DIRECTION_COUNT][IF_NAMESIZE];
+	/* The configured reflectors, which the snapshot names by index. */
+	char reflectors[CONFIG_MAX_REFLECTORS][CONFIG_REFLECTOR_SIZE];
 	uint32_t pid;
 	uint64_t started_sec;
 };
@@ -51,6 +54,42 @@ publish_direction(struct blob_buf *reply, const char *name, const struct status_
 	blobmsg_close_table(reply, table);
 }
 
+/* A reflector's table; an active reflector also reports its missed health checks. */
+static void publish_reflector(
+	struct blob_buf *reply,
+	const char *address,
+	const struct status_reflector *reflector
+)
+{
+	void *table = blobmsg_open_table(reply, NULL);
+
+	blobmsg_add_string(reply, STATUS_FIELD_ADDRESS, address);
+	blobmsg_add_u8(reply, STATUS_FIELD_ACTIVE, reflector->active);
+	if (reflector->active)
+		blobmsg_add_u32(reply, STATUS_FIELD_MISSED, (uint32_t)reflector->missed);
+	if (reflector->replied) {
+		/* Signed as the delays: a one-way pinger's clock offset can make them negative. */
+		blobmsg_add_u64(reply, STATUS_FIELD_RTT, (uint64_t)reflector->rtt_us);
+		blobmsg_add_u64(
+			reply,
+			STATUS_FIELD_BASELINE_RTT,
+			(uint64_t)reflector->baseline_rtt_us
+		);
+		blobmsg_add_u64(
+			reply,
+			STATUS_FIELD_DOWNLOAD_DELAY,
+			(uint64_t)reflector->delay_us[DIRECTION_DOWNLOAD]
+		);
+		blobmsg_add_u64(
+			reply,
+			STATUS_FIELD_UPLOAD_DELAY,
+			(uint64_t)reflector->delay_us[DIRECTION_UPLOAD]
+		);
+		blobmsg_add_u64(reply, STATUS_FIELD_REPLY_AGE, reflector->reply_age_us);
+	}
+	blobmsg_close_table(reply, table);
+}
+
 /* Each direction's table in the status reply. */
 static const char *const direction_fields[DIRECTION_COUNT] = {
 	[DIRECTION_DOWNLOAD] = STATUS_FIELD_DOWNLOAD,
@@ -62,6 +101,8 @@ static void publish_reply(struct blob_buf *reply, const void *snapshot_data, con
 {
 	const struct status_snapshot *snapshot = snapshot_data;
 	const struct publish_identity *identity = context;
+	void *array;
+
 	blob_buf_init(reply, 0);
 	blobmsg_add_string(reply, STATUS_FIELD_VERSION, PROGRAM_VERSION);
 	blobmsg_add_u32(reply, STATUS_FIELD_PID, identity->pid);
@@ -73,6 +114,14 @@ static void publish_reply(struct blob_buf *reply, const void *snapshot_data, con
 		direction.interface = identity->interface[index];
 		publish_direction(reply, direction_fields[index], &direction);
 	}
+	blobmsg_add_u32(reply, STATUS_FIELD_HEALTH_WINDOW, (uint32_t)snapshot->health_window);
+	array = blobmsg_open_array(reply, STATUS_FIELD_REFLECTORS);
+	for (size_t position = 0U; position < snapshot->reflector_count; position++) {
+		const struct status_reflector *reflector = &snapshot->reflectors[position];
+
+		publish_reflector(reply, identity->reflectors[reflector->index], reflector);
+	}
+	blobmsg_close_array(reply, array);
 }
 
 /* The current status; left zeroed when the clock cannot be read. */
@@ -136,6 +185,7 @@ void publish_start(struct daemon *daemon, const char *section_name)
 {
 	struct daemon_publish *publish = &daemon->publish;
 	const struct daemon_links *links = &daemon->links;
+	const struct config *config = daemon->config;
 	char object_name[UBUS_OBJECT_NAME_SIZE];
 	struct publish_identity identity = { .pid = (uint32_t)getpid() };
 	struct status_snapshot snapshot;
@@ -154,6 +204,13 @@ void publish_start(struct daemon *daemon, const char *section_name)
 			direction->interface
 		);
 	}
+	for (size_t index = 0U; index < (size_t)config->reflector_count; index++)
+		(void)snprintf(
+			identity.reflectors[index],
+			sizeof(identity.reflectors[index]),
+			"%s",
+			config->reflectors[index]
+		);
 	if (read_clock_us(CLOCK_REALTIME, &now_us))
 		identity.started_sec = now_us / MICROSECONDS_PER_SECOND;
 	snapshot = publish_snapshot(daemon, &taken);

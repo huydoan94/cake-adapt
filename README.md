@@ -103,8 +103,9 @@ version. Logs live in RAM (`/var/log`), so nothing wears your flash.
 ## Using it
 
 **Web interface.** `luci-app-cake-adapt` adds **Services → CAKE Adapt**. The
-Status page shows each instance's state, current rates, load and added delay,
-with five-minute charts and Start/Restart/Stop buttons. The Configuration page
+Status page shows each instance in a tab: its state, current rates, load and
+added delay, ten-minute charts, each reflector's latest reply and missed health
+checks, and Start/Restart/Stop buttons. The Configuration page
 has every setting in tabs, checks them before saving, and **Save & Apply**
 reloads the service.
 

@@ -152,8 +152,9 @@ return view.extend({
 		return '%1000.2mbit/s'.format(bps || 0);
 	},
 
+	/* Rounded first, so a few negative microseconds read 0.0, not -0.0. */
 	delay(us) {
-		return '%.1f ms'.format((us || 0) / 1000);
+		return '%.1f ms'.format(Math.round((us || 0) / 100) / 10 || 0);
 	},
 
 	/* One table cell: a dash unless the direction is available and has the value (a number or a flag). */
@@ -423,6 +424,37 @@ return view.extend({
 			cells.map((c) => E('td', { 'class': 'td' }, [ c ]))));
 	},
 
+	/* How long ago a reply came, from its age in microseconds. */
+	replyAge(us) {
+		if (us < 1e6)
+			return _('%d ms ago').format(Math.round(us / 1000));
+		if (us < 60e6)
+			return _('%d s ago').format(Math.floor(us / 1e6));
+		if (us < 3600e6)
+			return _('%d min ago').format(Math.floor(us / 60e6));
+		return _('%d h ago').format(Math.floor(us / 3600e6));
+	},
+
+	/*
+	 * A reflector's row: an active one has its missed health checks of the
+	 * window; the reply values are its latest reply, kept while it stands by,
+	 * and a dash for one never heard.
+	 */
+	reflectorCells(r, window) {
+		const replied = Number.isFinite(r.rtt_us);
+		const value = (key, format) => replied && Number.isFinite(r[key]) ? format(r[key]) : unavailable;
+
+		return [
+			String(r.address ?? ''),
+			r.active ? _('Active') : _('Standby'),
+			value('rtt_us', (v) => this.delay(v)),
+			value('baseline_rtt_us', (v) => this.delay(v)),
+			replied ? _('%s / %s').format(this.delay(r.download_delay_us), this.delay(r.upload_delay_us)) : unavailable,
+			value('reply_age_us', (v) => this.replyAge(v)),
+			r.active && Number.isFinite(r.missed) ? _('%d of %d').format(r.missed, window) : unavailable
+		];
+	},
+
 	/* A legend entry: the series name underlined as its line is drawn, then its current value. */
 	legendEntry(name, index) {
 		const value = E('span', {}, [ unavailable ]);
@@ -523,6 +555,15 @@ return view.extend({
 					E('th', { 'class': 'th' }, [ _('TCP queue') ])
 				])
 			]);
+			const reflectorTable = E('table', { 'class': 'table' }, [
+				E('tr', { 'class': 'tr table-titles' }, [
+					_('Reflector'), _('Role'), _('RTT'), _('Baseline RTT'), _('Added delay (down / up)'),
+					_('Last reply'), _('Missed checks')
+				].map((heading) => E('th', { 'class': 'th' }, [ heading ])))
+			]);
+			const reflectorBox = E('div', { 'hidden': '' }, [
+				E('div', { 'class': 'cake-adapt-header' }, [ E('strong', {}, [ _('Reflectors') ]) ]), reflectorTable
+			]);
 			const charts = { download: this.newChart(), upload: this.newChart(), delay: this.newChart() };
 			const history = { download: [ [], [] ], upload: [ [], [] ], delay: [ [], [] ] };
 			/* The saved value, or the daemon's default when the option is empty. */
@@ -555,6 +596,7 @@ return view.extend({
 				this.chartHeader(headings.download, legends.download), charts.download.node,
 				this.chartHeader(headings.upload, legends.upload), charts.upload.node,
 				this.chartHeader(_('Added delay'), legends.delay), charts.delay.node,
+				reflectorBox,
 				E('div', { 'class': 'right' }, E('small', {},
 					[ _('(%d minute window, %d second interval)').format(windowMinutes, pollInterval) ]))
 			])));
@@ -568,14 +610,14 @@ return view.extend({
 
 			views[name] = {
 				state, title, details, config, buttons, table, charts, history, marks, legends, headings,
-				busy: false, instance: null
+				reflectorTable, reflectorBox, busy: false, instance: null
 			};
 		}
 
 		/* One poll: procd's record of every instance, then the status of the running ones. */
 		const showStatus = (name, instances, status) => {
 			const view = views[name];
-			const { title, details, config, buttons, table, charts, history, marks, legends, headings } = view;
+			const { title, details, config, buttons, table, charts, history, marks, legends, headings, reflectorTable, reflectorBox } = view;
 			const current = this.instanceState(instances, name, enabled[name], status);
 			const offered = this.actionsOffered(current, enabled[name], isReadonlyView);
 
@@ -593,6 +635,16 @@ return view.extend({
 				table.deleteRow(1);
 			table.appendChild(this.renderRow(_('Download'), status ? status.download : null));
 			table.appendChild(this.renderRow(_('Upload'), status ? status.upload : null));
+
+			/* The reflectors, while the daemon reports them (from 1.0.9). */
+			const reflectors = status && Array.isArray(status.reflectors) ? status.reflectors : [];
+
+			while (reflectorTable.rows.length > 1)
+				reflectorTable.deleteRow(1);
+			for (const r of reflectors)
+				reflectorTable.appendChild(E('tr', { 'class': 'tr' },
+					this.reflectorCells(r, status.health_window).map((c) => E('td', { 'class': 'td' }, [ c ]))));
+			reflectorBox.hidden = reflectors.length == 0;
 
 			if (!status)
 				return;

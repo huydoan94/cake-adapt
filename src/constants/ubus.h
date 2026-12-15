@@ -27,6 +27,16 @@
 #define STATUS_FIELD_DELAY "delay_us"
 #define STATUS_FIELD_BUFFERBLOAT "bufferbloat"
 #define STATUS_FIELD_TCP_QUEUE "tcp_queue_us"
+#define STATUS_FIELD_HEALTH_WINDOW "health_window"
+#define STATUS_FIELD_REFLECTORS "reflectors"
+#define STATUS_FIELD_ADDRESS "address"
+#define STATUS_FIELD_ACTIVE "active"
+#define STATUS_FIELD_RTT "rtt_us"
+#define STATUS_FIELD_BASELINE_RTT "baseline_rtt_us"
+#define STATUS_FIELD_DOWNLOAD_DELAY "download_delay_us"
+#define STATUS_FIELD_UPLOAD_DELAY "upload_delay_us"
+#define STATUS_FIELD_REPLY_AGE "reply_age_us"
+#define STATUS_FIELD_MISSED "missed"
 
 /* The server thread's longest wait, both between connection attempts and for requests. */
 #define UBUS_SERVER_WAIT_US SECOND

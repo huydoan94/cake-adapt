@@ -71,7 +71,7 @@ void status_snapshot(struct daemon *daemon, uint64_t timestamp_us, struct status
 }
 
 /* The blobmsg calls of one reply, as name=value strings and table brackets. */
-static char fields[32][64];
+static char fields[48][64];
 static size_t field_count;
 
 int blob_buf_init(struct blob_buf *buf, int id)
@@ -132,7 +132,14 @@ void *blobmsg_open_nested(struct blob_buf *buf, const char *name, bool array)
 {
 	(void)buf;
 	(void)array;
-	(void)snprintf(fields[field_count++], sizeof(fields[0]), "%s{", name);
+	/* An array's entries have no name. */
+	(void)snprintf(
+		fields[field_count++],
+		sizeof(fields[0]),
+		"%s%s",
+		name != NULL ? name : "",
+		array ? "[" : "{"
+	);
 	return NULL;
 }
 
@@ -340,13 +347,20 @@ static void assert_system_message(size_t index, const char *text)
 	assert(strcmp(messages[index], text) == 0);
 }
 
+/* Two reflectors, as config.c leaves them. */
+static struct config reflector_config = {
+	.reflectors = { "1.1.1.1", "9.9.9.9" },
+	.reflector_count = 2U,
+	.no_pingers = 1U,
+};
+
 static void reset(struct daemon *daemon)
 {
 	struct daemon_links *links = &daemon->links;
 	struct links_direction *download = &links->directions[DIRECTION_DOWNLOAD];
 	struct links_direction *upload = &links->directions[DIRECTION_UPLOAD];
 
-	*daemon = (struct daemon){ 0 };
+	*daemon = (struct daemon){ .config = &reflector_config };
 	download->interface = "ifb4wan";
 	upload->interface = "wan";
 	message_count = 0U;
@@ -394,6 +408,18 @@ static void test_reply_from_snapshot(void)
 						    .tcp_queue_valid = true,
 						    .tcp_queue_us = 2100 },
 		.directions[DIRECTION_UPLOAD] = { .interface = "ignored" },
+		.health_window = 4U,
+		.reflector_count = 2U,
+		.reflectors[0] = { .index = 1U,
+				   .active = true,
+				   .replied = true,
+				   .rtt_us = 21300,
+				   .baseline_rtt_us = 20800,
+				   .delay_us = { [DIRECTION_DOWNLOAD] = 300,
+						 [DIRECTION_UPLOAD] = -20 },
+				   .reply_age_us = 140000U,
+				   .missed = 1U },
+		.reflectors[1] = { .index = 0U },
 	};
 	const char *expected[] = {
 		"version=" PROGRAM_VERSION,
@@ -414,6 +440,23 @@ static void test_reply_from_snapshot(void)
 		"interface=wan",
 		"available=0",
 		"}",
+		"health_window=4",
+		"reflectors[",
+		"{",
+		"address=9.9.9.9",
+		"active=1",
+		"missed=1",
+		"rtt_us=21300",
+		"baseline_rtt_us=20800",
+		"download_delay_us=300",
+		"upload_delay_us=-20",
+		"reply_age_us=140000",
+		"}",
+		"{",
+		"address=1.1.1.1",
+		"active=0",
+		"}",
+		"}",
 	};
 
 	(void)snprintf(
@@ -426,6 +469,8 @@ static void test_reply_from_snapshot(void)
 		sizeof(identity.interface[DIRECTION_UPLOAD]),
 		"wan"
 	);
+	(void)snprintf(identity.reflectors[0], sizeof(identity.reflectors[0]), "1.1.1.1");
+	(void)snprintf(identity.reflectors[1], sizeof(identity.reflectors[1]), "9.9.9.9");
 	publish_reply(&reply, &snapshot, &identity);
 	assert(field_count == ARRAY_SIZE(expected));
 	for (size_t index = 0U; index < field_count; index++)
