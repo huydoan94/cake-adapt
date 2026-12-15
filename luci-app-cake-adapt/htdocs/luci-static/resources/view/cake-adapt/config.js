@@ -2,7 +2,7 @@
 'require view';
 'require form';
 'require fs';
-'require network';
+'require rpc';
 'require uci';
 'require validation';
 
@@ -488,14 +488,15 @@ function rateHint(text) {
 	return _('= %s Mbit/s').format(mbps);
 }
 
-/* The router's devices an interface field offers: real ones, sorted, without lo and aliases. */
-function deviceNames(devices) {
-	const names = (devices ?? [])
-		.filter((device) => device.getType() != 'alias')
-		.map((device) => device.getName())
-		.filter((name) => name && name != 'lo');
+/*
+ * The router's network devices, by name. Not network.getDevices(): it hides
+ * names matching /^ifb\d+/, which also catches SQM's ifb4<interface>.
+ */
+const callNetworkDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices', expect: { '': {} } });
 
-	return [ ...new Set(names) ].sort();
+/* The devices an interface field offers, sorted, without lo. */
+function deviceNames(devices) {
+	return Object.keys(devices ?? {}).filter((name) => name != 'lo').sort();
 }
 
 /*
@@ -609,7 +610,7 @@ return view.extend({
 			uci.load('cake-adapt'),
 			L.resolveDefault(fs.read(FEATURES_FILE), ''),
 			L.resolveDefault(fs.exec_direct(DAEMON, [ '-D' ]), ''),
-			L.resolveDefault(network.getDevices(), [])
+			L.resolveDefault(callNetworkDevices(), {})
 		]);
 	},
 
@@ -646,6 +647,12 @@ return view.extend({
 		let o;
 
 		/* General */
+		/*
+		 * Tick boxes: stock Flag drops an option left at its default and writes
+		 * one that differs, so an untouched box saves nothing and the daemon's
+		 * default applies. Only Enabled is always written, so a saved instance
+		 * says whether it runs.
+		 */
 		o = s.taboption('general', form.Flag, 'enabled', _('Enabled'));
 		o.rmempty = false;
 		o = s.taboption('general', InterfaceValue, 'interface', _('Interface'),
@@ -711,7 +718,6 @@ return view.extend({
 		o = a.taboption('pinger', form.Flag, 'randomize_reflectors', _('Randomize reflectors'),
 			_('Shuffle the reflector list at start.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 		o = a.taboption('pinger', form.ListValue, 'pinger_method', _('Pinger method'),
 			_('native and native-ts ping numeric addresses only. Extra arguments, a command prefix, a shell configuration file and the log directory are set only by root, in /etc/cake-adapt/exec; native refuses an instance where they are set.'));
 		/* Empty keeps the option unset: the daemon's default, which -D names. */
@@ -729,7 +735,6 @@ return view.extend({
 			o = a.taboption('logging', form.Flag, 'mqtt_enabled', _('Send logs to MQTT'),
 				features.mqtt ? _('Off by default. Send generated cake-adapt log records without waiting for the broker. Disconnected or overloaded senders silently discard records. Retry every 10 seconds indefinitely.') :
 					_('Warning: this package has no MQTT support. While this is on, cake-adapt sends no logs to MQTT and logs a warning at start; turn it off, or install cake-adapt-mqtt or cake-adapt-mqtt-ssl.'));
-			o.rmempty = false;
 		}
 		else {
 			hidden.push('mqtt_enabled');
@@ -751,7 +756,6 @@ return view.extend({
 		if (features.tls) {
 			o = a.taboption('logging', form.Flag, 'mqtt_tls', _('Encrypt MQTT with TLS'),
 				_('Verify the broker certificate and hostname. Without TLS, MQTT traffic and credentials are unencrypted.'));
-			o.rmempty = false;
 			o.retain = true;
 			o.depends('mqtt_enabled', '1');
 			o = a.taboption('logging', form.Value, 'mqtt_ca_file', _('MQTT trusted CA file'),
@@ -765,7 +769,6 @@ return view.extend({
 		o = a.taboption('logging', form.Flag, 'log_to_file', _('Log to file'),
 			_('Write the log file.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 		o = a.taboption('logging', form.Value, 'log_file_max_size_KB', _('Log size limit (KB)'),
 			_('Rotate when the log reaches this size.'));
 		o = a.taboption('logging', form.Value, 'log_file_max_time_mins', _('Log time limit (min)'),
@@ -775,11 +778,9 @@ return view.extend({
 		o = a.taboption('logging', form.Flag, 'log_file_export_compress', _('Compress exported logs'),
 			_('Compress the export written on SIGUSR1.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 		o = a.taboption('logging', form.Flag, 'debug', _('Debug messages'),
 			_('Include debug messages in the log file.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 		o = a.taboption('logging', form.Flag, 'log_DEBUG_messages_to_syslog', _('Debug messages to syslog'),
 			_('Also send debug messages to syslog.'));
 		o = a.taboption('logging', form.Flag, 'output_processing_stats', _('Processing records'),
@@ -825,7 +826,6 @@ return view.extend({
 		o = a.taboption('idle', form.Flag, 'enable_sleep_function', _('Sleep when idle'),
 			_('Stop pinging when the line is idle.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 		o = a.taboption('idle', RateValue, 'connection_active_thr_kbps', _('Active threshold (kbit/s)'),
 			_('Traffic above this rate counts as active; with sleep it must not exceed either minimum rate.'));
 		o = a.taboption('idle', form.Value, 'sustained_idle_sleep_thr_s', _('Idle time before sleep (s)'),
@@ -901,7 +901,6 @@ return view.extend({
 		o = a.taboption('health', form.Flag, 'retain_reflector_stats', _('Retain reflector statistics'),
 			_('Keep the baseline of a replaced reflector for when it is used again.'));
 		o.default = o.enabled;
-		o.rmempty = false;
 
 		/* Advanced: Timing */
 		o = a.taboption('timing', form.Value, 'monitor_achieved_rates_interval_ms', _('Traffic sampling interval (ms)'),

@@ -133,19 +133,20 @@ const fsStub = {
 	exec_direct: (path, args) => (path == '/usr/sbin/cake-adapt' && args.join(' ') == '-D') ?
 		Promise.resolve(daemonDefaults) : Promise.reject(new Error('PermissionError'))
 };
-/* The router's devices, as network.getDevices() gives them. */
-const device = (name, type) => ({ getName: () => name, getType: () => type });
-const routerDevices = [ device('wan', 'ethernet'), device('lo', 'ethernet'), device('ifb4wan', 'ethernet'),
-	device('br-lan', 'bridge'), device('@wan6', 'alias'), device('eth0', 'ethernet'), device('wan', 'ethernet') ];
-const networkStub = { getDevices: () => Promise.resolve(routerDevices) };
+/* The router's devices, as luci-rpc getNetworkDevices gives them: an object by name, ifb4 ones included. */
+const routerDevices = Object.fromEntries([ 'wan', 'lo', 'ifb4wan', 'br-lan', 'eth0' ].map((name) => [ name, { name } ]));
+const rpcStub = {
+	declare: (spec) => () => (spec.object == 'luci-rpc' && spec.method == 'getNetworkDevices') ?
+		Promise.resolve(routerDevices) : Promise.reject(new Error('PermissionError'))
+};
 const uciStub = {
 	load: (config) => Promise.resolve(config),
 	get: (config, sid, name) => stored[name],
 	sections: (config, type) => (config == 'cake-adapt' && type == 'cake_adapt') ? uciSections : []
 };
 global.L = { resolveDefault: (promise, fallback) => promise.catch(() => fallback) };
-const view = new Function('view', 'form', 'fs', 'network', 'uci', '_', 'validation', src)(
-	{ extend: (o) => o }, form, fsStub, networkStub, uciStub, (s) => s,
+const view = new Function('view', 'form', 'fs', 'rpc', 'uci', '_', 'validation', src)(
+	{ extend: (o) => o }, form, fsStub, rpcStub, uciStub, (s) => s,
 	{ parseIPv4: (s) => require('net').isIP(s) == 4, parseIPv6: (s) => require('net').isIP(s) == 6 });
 const { instanceErrors: errorsWith, reflectorError, reflectorTooLong, latencyChecked, defaults, scales, parseFeatures, parseDefaults } = view;
 
@@ -177,6 +178,7 @@ for (const text of [ '', undefined, 'abc', '-5', '1e5' ])
 /* The devices offered: real ones once each, sorted, without lo and the @network aliases. */
 assert.deepStrictEqual(view.deviceNames(routerDevices), [ 'br-lan', 'eth0', 'ifb4wan', 'wan' ]);
 assert.deepStrictEqual(view.deviceNames(undefined), []);
+assert.deepStrictEqual(view.deviceNames({ ifb4eth1: {}, eth1: {}, lo: {} }), [ 'eth1', 'ifb4eth1' ], 'SQM ifb4 devices are offered');
 
 /* The daemon's "name=value" lines; a value may be empty or contain "=". */
 assert.deepStrictEqual(parseDefaults('a=1\nb=\nc=x=y\n\nbad\n'), { a: '1', b: '', c: 'x=y' });
@@ -609,6 +611,15 @@ assert.strictEqual(outer.addbtntitle, 'Add instance');
 	assert.ok(sent.bubbles);
 	assert.strictEqual(button.write(), undefined);
 	assert.strictEqual(button.remove(), undefined);
+}
+/*
+ * Tick boxes save nothing while left at the daemon's default (stock Flag drops
+ * a value equal to its default unless rmempty is false); only Enabled is
+ * always written. So each box's default must be the daemon's own.
+ */
+for (const o of allOptions.filter((o) => o instanceof Flag)) {
+	assert.strictEqual(o.rmempty === false, o.option == 'enabled', `${o.option}: written only when changed`);
+	assert.strictEqual(o.default ?? '0', defaults[o.option], `${o.option}: default as cake-adapt -D`);
 }
 /* Each option is declared once, across both sections. */
 assert.strictEqual(new Set(options).size, options.length, `duplicates: ${options.filter((n, i) => options.indexOf(n) != i)}`);

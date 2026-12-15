@@ -10,6 +10,7 @@
 			"ubus": {
 				"cake-adapt.*": [ "status" ],
 				"file": [ "read", "exec" ],
+				"luci-rpc": [ "getNetworkDevices" ],
 				"service": [ "list" ]
 			}
 		},
