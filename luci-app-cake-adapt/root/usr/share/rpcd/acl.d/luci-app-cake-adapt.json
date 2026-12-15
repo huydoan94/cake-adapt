@@ -5,7 +5,8 @@
 			"uci": [ "cake-adapt" ],
 			"file": {
 				"/usr/share/cake-adapt/features": [ "read" ],
-				"/usr/sbin/cake-adapt -D": [ "exec" ]
+				"/usr/sbin/cake-adapt -D": [ "exec" ],
+				"/usr/sbin/cake-adapt -v": [ "exec" ]
 			},
 			"ubus": {
 				"cake-adapt.*": [ "status" ],

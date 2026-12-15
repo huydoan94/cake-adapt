@@ -375,9 +375,11 @@ int tls_disabled;
         self.assertIn('+cake-adapt', recipe)
         acl = json.loads((SOURCE / 'luci-app-cake-adapt/root/usr/share/rpcd/acl.d/luci-app-cake-adapt.json').read_text())
         read = acl['luci-app-cake-adapt']['read']
-        # Readers may read the features file and run only "cake-adapt -D", for the defaults.
+        # Readers may read the features file and run only "cake-adapt -D", for the
+        # defaults, and "cake-adapt -v", for the version on the status page.
         self.assertEqual(read['file'], {'/usr/share/cake-adapt/features': ['read'],
-                                        '/usr/sbin/cake-adapt -D': ['exec']})
+                                        '/usr/sbin/cake-adapt -D': ['exec'],
+                                        '/usr/sbin/cake-adapt -v': ['exec']})
         self.assertEqual(sorted(read['ubus']['file']), ['exec', 'read'])
 
 

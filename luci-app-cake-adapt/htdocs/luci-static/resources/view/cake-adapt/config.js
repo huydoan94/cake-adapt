@@ -749,6 +749,13 @@ return view.extend({
 			o = a.taboption('logging', form.Value, 'mqtt_username', _('MQTT username'));
 			o = a.taboption('logging', form.Value, 'mqtt_password', _('MQTT password'));
 			o.password = true;
+			/* The broker settings show only while sending is on; turned off, they keep their saved values. */
+			for (const name of [ 'mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password' ]) {
+				const option = a.children.find((child) => child.option == name);
+
+				option.depends('mqtt_enabled', '1');
+				option.retain = true;
+			}
 		}
 		else {
 			hidden.push('mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password');

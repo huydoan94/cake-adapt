@@ -646,6 +646,13 @@ for (const name of new Set([ ...asked, ...shownDefaults, ...Object.keys(scales) 
 }
 for (const name of unshown)
 	assert.ok(!options.includes(name), `${name} is not shown by this package`);
+/* The broker settings show only while sending to MQTT is on, and keep their values while hidden. */
+if (features.mqtt) {
+	for (const name of [ 'mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password' ]) {
+		assert.deepStrictEqual(option(name).dependencies, [ 'mqtt_enabled', '1' ], `${name} shows with MQTT on`);
+		assert.strictEqual(option(name).retain, true, `${name} keeps its value while hidden`);
+	}
+}
 if (features.tls) {
 	assert.deepStrictEqual(option('mqtt_tls').dependencies, [ 'mqtt_enabled', '1' ]);
 	assert.deepStrictEqual(option('mqtt_ca_file').dependencies, [ { mqtt_enabled: '1', mqtt_tls: '1' } ]);
