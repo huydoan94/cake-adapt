@@ -43,18 +43,20 @@ const DAEMON = '/usr/sbin/cake-adapt';
 /* What the installed build supports, one word a line (mqtt, tls). */
 const FEATURES_FILE = '/usr/share/cake-adapt/features';
 const unavailable = '–';
-const isReadonlyView = !L.hasViewPermission() || null;
+const isReadonlyView = !L.hasViewPermission();
 /*
  * Text goes into the page only inside an array: LuCI's E() and dom.content()
  * insert a plain string as HTML, but each string in an array as a text node.
  * Saved values, the daemon's answers and command output are never markup.
  */
 
-const callStatus = (section) => rpc.declare({
+/* One instance's live status; each instance's call is declared once, at its first poll. */
+const statusCalls = {};
+const callStatus = (section) => (statusCalls[section] ??= rpc.declare({
 	object: `cake-adapt.${section}`,
 	method: 'status',
 	expect: { '': {} }
-})();
+}))();
 
 /* procd's own record of the service: each instance with running and pid. */
 const callProcessList = rpc.declare({
@@ -415,18 +417,33 @@ return view.extend({
 		return null;
 	},
 
+	/* A table's heading row and its body rows, with the theme's table classes. */
+	titleRow(titles) {
+		return E('tr', { 'class': 'tr table-titles' }, titles.map((title) => E('th', { 'class': 'th' }, [ title ])));
+	},
+
+	tableRow(cells) {
+		return E('tr', { 'class': 'tr' }, cells.map((cell) => E('td', { 'class': 'td' }, [ cell ])));
+	},
+
+	/* The rows after the heading row, replaced. */
+	replaceRows(table, rows) {
+		while (table.rows.length > 1)
+			table.deleteRow(1);
+		for (const row of rows)
+			table.appendChild(row);
+	},
+
 	renderRow(title, d) {
-		const cells = [
+		return this.tableRow([
+			title,
 			this.cell(d, 'shaper_bps', (v) => this.rate(v)),
 			this.cell(d, 'achieved_bps', (v) => this.rate(v)),
 			this.cell(d, 'load_e6', (v) => '%d %%'.format(Math.round(v / 10000))),
 			this.cell(d, 'delay_us', (v) => this.delay(v)),
 			this.cell(d, 'bufferbloat', (v) => v ? _('Yes') : _('No')),
 			this.cell(d, 'tcp_queue_us', (v) => this.delay(v))
-		];
-
-		return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td' }, [ title ]) ].concat(
-			cells.map((c) => E('td', { 'class': 'td' }, [ c ]))));
+		]);
 	},
 
 	/* How long ago a reply came, from its age in microseconds. */
@@ -559,23 +576,12 @@ return view.extend({
 			/* On the summary line, at its right end. */
 			state.appendChild(E('span', { 'class': 'cake-adapt-actions' }, Object.values(buttons)));
 
-			const table = E('table', { 'class': 'table' }, [
-				E('tr', { 'class': 'tr table-titles' }, [
-					E('th', { 'class': 'th' }, [ _('Direction') ]),
-					E('th', { 'class': 'th' }, [ _('Shaper rate') ]),
-					E('th', { 'class': 'th' }, [ _('Achieved') ]),
-					E('th', { 'class': 'th' }, [ _('Load') ]),
-					E('th', { 'class': 'th' }, [ _('Added delay') ]),
-					E('th', { 'class': 'th' }, [ _('Bufferbloat') ]),
-					E('th', { 'class': 'th' }, [ _('TCP queue') ])
-				])
-			]);
-			const reflectorTable = E('table', { 'class': 'table' }, [
-				E('tr', { 'class': 'tr table-titles' }, [
-					_('Reflector'), _('Role'), _('RTT'), _('Baseline RTT'), _('Added delay (down / up)'),
-					_('Last reply'), _('Missed checks')
-				].map((heading) => E('th', { 'class': 'th' }, [ heading ])))
-			]);
+			const table = E('table', { 'class': 'table' }, [ this.titleRow([
+				_('Direction'), _('Shaper rate'), _('Achieved'), _('Load'), _('Added delay'), _('Bufferbloat'), _('TCP queue')
+			]) ]);
+			const reflectorTable = E('table', { 'class': 'table' }, [ this.titleRow([
+				_('Reflector'), _('Role'), _('RTT'), _('Baseline RTT'), _('Added delay (down / up)'), _('Last reply'), _('Missed checks')
+			]) ]);
 			const reflectorBox = E('div', { 'hidden': '' }, [
 				E('div', { 'class': 'cake-adapt-header' }, [ E('strong', {}, [ _('Reflectors') ]) ]), reflectorTable
 			]);
@@ -592,16 +598,16 @@ return view.extend({
 				upload: this.rateMarks(setting, 'ul'),
 				delay: this.delayMarks(setting)
 			};
+			const rateLegend = () => [ this.legendEntry(_('Shaper rate'), 0), this.legendEntry(_('Achieved'), 1) ];
 			const legends = {
-				download: [ this.legendEntry(_('Shaper rate'), 0), this.legendEntry(_('Achieved'), 1) ],
-				upload: [ this.legendEntry(_('Shaper rate'), 0), this.legendEntry(_('Achieved'), 1) ],
+				download: rateLegend(),
+				upload: rateLegend(),
 				delay: [ this.legendEntry(_('Download'), 0), this.legendEntry(_('Upload'), 1) ]
 			};
 			const headings = { download: E('span', {}, [ _('Download') ]), upload: E('span', {}, [ _('Upload') ]) };
 
-			/* Each instance is a tab (ui.tabs.initTabGroup below). */
 			/*
-			 * The card holds one plain box with everything in it, so a theme's
+			 * Each instance is a tab (ui.tabs.initTabGroup below). The card holds one plain box with everything in it, so a theme's
 			 * rules for what sits directly in a .cbi-section (stretching a chart
 			 * across the card, for one) reach none of the page's own layout.
 			 */
@@ -646,19 +652,15 @@ return view.extend({
 					buttons[action].disabled = !offered[action];
 			buttons.start.title = enabled[name] ? '' : _('The instance is disabled in the configuration.');
 
-			while (table.rows.length > 1)
-				table.deleteRow(1);
-			table.appendChild(this.renderRow(_('Download'), status ? status.download : null));
-			table.appendChild(this.renderRow(_('Upload'), status ? status.upload : null));
+			this.replaceRows(table, [
+				this.renderRow(_('Download'), status ? status.download : null),
+				this.renderRow(_('Upload'), status ? status.upload : null)
+			]);
 
 			/* The reflectors, while the daemon reports them (from 1.0.9). */
 			const reflectors = status && Array.isArray(status.reflectors) ? status.reflectors : [];
 
-			while (reflectorTable.rows.length > 1)
-				reflectorTable.deleteRow(1);
-			for (const r of reflectors)
-				reflectorTable.appendChild(E('tr', { 'class': 'tr' },
-					this.reflectorCells(r, status.health_window).map((c) => E('td', { 'class': 'td' }, [ c ]))));
+			this.replaceRows(reflectorTable, reflectors.map((r) => this.tableRow(this.reflectorCells(r, status.health_window))));
 			reflectorBox.hidden = reflectors.length == 0;
 
 			if (!status)

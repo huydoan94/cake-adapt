@@ -121,7 +121,12 @@ const pingDscps = [ 'CS0', 'EF', 'CS4', 'AF21' ];
 const nativePingers = [ 'native', 'native-ts' ];
 /* The echo pingers: one shared round-trip delay, which TCP timestamps can attribute (validate.c). */
 const echoPingers = [ 'fping', 'native' ];
-/* The options that need an echo pinger; the TCP tab hides them for the others. */
+/* The ICMP timestamp pingers, IPv4 only. */
+const timestampPingers = [ 'fping-ts', 'native-ts' ];
+/* The options that need an echo pinger; the TCP tab greys them out for the others. */
+const echoOptions = [ 'tcp_delay_attribution', 'tcp_ts_request' ];
+/* The MQTT broker settings, shown only while sending to MQTT is on. */
+const mqttBrokerOptions = [ 'mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password' ];
 /*
  * The reflectors a new instance starts with, and the Reflectors tab's button
  * restores: one numeric IPv4 address per provider, so every pinger method
@@ -130,12 +135,9 @@ const echoPingers = [ 'fping', 'native' ];
  * to pings (user, 2026-12-15).
  */
 const starterReflectors = [ '1.1.1.1', '8.8.8.8', '94.140.14.15', '208.67.222.123', '156.154.70.1', '185.228.168.9' ];
-const echoOptions = [ 'tcp_delay_attribution', 'tcp_ts_request' ];
 /* SQM names its ingress IFB "ifb4<interface>", cut to fit a kernel interface name (config.c). */
 const IFB_PREFIX = 'ifb4';
 const interfaceOptions = [ 'interface', 'ul_if', 'dl_if', 'ping_interface' ];
-const rateOptions = [ 'min', 'base', 'max' ].flatMap((level) =>
-	[ 'dl', 'ul' ].map((direction) => `${level}_${direction}_shaper_rate_kbps`));
 const UINT_MAX = 4294967295n, UINT64_MAX = (1n << 64n) - 1n;
 /* The daemon's size_t; the smaller, 32-bit one, as the x86 and 32-bit builds have it. */
 const SIZE_MAX = UINT_MAX;
@@ -144,11 +146,11 @@ const SHAPER_RATE_STEP = 8n;
 
 const byteLength = (text) => new TextEncoder().encode(text).length;
 
-/* target_is_valid in latency.c: an address or hostname that never starts with '-'. */
 /* latency.c: irtt's "[IPv6]:port" and "host:port", whose port the other pingers refuse. */
 const bracketedPort = /^\[[0-9A-Fa-f:.]+\]:[0-9]+$/;
 const hostPort = /^[^:]+:[0-9]+$/;
 
+/* target_is_valid in latency.c: an address or hostname that never starts with '-'. */
 function targetValid(target) {
 	return byteLength(target) > 0 && byteLength(target) < REFLECTOR_SIZE &&
 		(bracketedPort.test(target) || /^[A-Za-z0-9:][A-Za-z0-9.:_-]*$/.test(target));
@@ -198,8 +200,10 @@ function reflectorTooLong(target) {
 }
 
 function reflectorError(target, others) {
-	if (reflectorTooLong(target) !== true)
-		return reflectorTooLong(target);
+	const tooLong = reflectorTooLong(target);
+
+	if (tooLong !== true)
+		return tooLong;
 	if (!targetValid(target))
 		return _("invalid reflector '%s'").format(target);
 	if (others.includes(target))
@@ -257,11 +261,10 @@ function instanceErrors(screen, features) {
 	}
 	if (reflectors.length > MAX_REFLECTORS)
 		fail(_("option 'reflectors' contains more than %d entries").format(MAX_REFLECTORS), 'reflectors');
-	for (const target of reflectors)
-		if (reflectorTooLong(target) !== true) {
-			fail(reflectorTooLong(target), 'reflectors');
-			break;
-		}
+	const tooLong = reflectors.map(reflectorTooLong).find((problem) => problem !== true);
+
+	if (tooLong)
+		fail(tooLong, 'reflectors');
 	/* config.c resolve_interfaces. */
 	const pair = [ text('ul_if'), text('dl_if') ];
 	const partial = (pair[0] != '') != (pair[1] != '');
@@ -352,14 +355,14 @@ function instanceErrors(screen, features) {
 	if (ported !== undefined && methodKnown && method != 'irtt')
 		fail(_("reflector '%s' names a port, which only pinger_method 'irtt' takes").format(ported), 'reflectors', 'pinger_method');
 	/* ICMP timestamp requests (fping-ts, native-ts) are IPv4 only. */
-	else if (method == 'fping-ts' || method == 'native-ts') {
+	else if (timestampPingers.includes(method)) {
 		const v6 = reflectors.find((target) => target.includes(':'));
 
 		if (v6 !== undefined)
 			fail(_("pinger_method '%s' uses IPv4-only ICMP timestamps; reflector '%s' is IPv6").format(method, v6), 'reflectors', 'pinger_method');
 	}
 	/* Only an echo pinger (native, fping) reports one shared delay that needs attributing. */
-	if (on('tcp_delay_attribution') && methodKnown && method != 'fping' && method != 'native')
+	if (on('tcp_delay_attribution') && methodKnown && !echoPingers.includes(method))
 		fail(_("option 'tcp_delay_attribution' needs pinger_method 'fping' or 'native'"), 'tcp_delay_attribution', 'pinger_method');
 	const dscp = text('ping_dscp').toUpperCase();
 
@@ -367,12 +370,10 @@ function instanceErrors(screen, features) {
 		fail(_("option 'ping_dscp' must be empty, 'CS0', 'CS4', 'AF21' or 'EF'"), 'ping_dscp');
 	else if (dscp != '' && dscp != 'CS0' && methodKnown && !nativePingers.includes(method))
 		fail(_("option 'ping_dscp' needs pinger_method 'native' or 'native-ts'"), 'ping_dscp', 'pinger_method');
-	if (method == 'native' || method == 'native-ts') {
-		for (const target of reflectors) {
+	if (nativePingers.includes(method))
+		for (const target of reflectors)
 			if (!validation.parseIPv4(target) && !validation.parseIPv6(target))
 				fail(_("native reflector '%s' must be a numeric IP address; use one, or set pinger_method 'fping' for hostnames").format(target), 'reflectors');
-		}
-	}
 	/* Injected timestamps serve only the queue estimate of the attribution. */
 	if (on('tcp_ts_request') && !on('tcp_delay_attribution'))
 		fail(_("option 'tcp_ts_request' needs tcp_delay_attribution"), 'tcp_ts_request', 'tcp_delay_attribution');
@@ -465,14 +466,17 @@ function derivedInterface(name, value) {
 	return '';
 }
 
-/* Whether a pinger_method value (empty: the daemon's default) is the daemon's own probes, which ping_dscp marks. */
+/* A pinger_method value, or for an empty one the daemon's default. */
+const methodOrDefault = (method) => String(method || defaults.pinger_method || '');
+
+/* Whether a pinger_method value is the daemon's own probes, which ping_dscp marks. */
 function nativePinger(method) {
-	return nativePingers.includes(String(method || defaults.pinger_method || ''));
+	return nativePingers.includes(methodOrDefault(method));
 }
 
-/* Whether a pinger_method value (empty: the daemon's default) reports one shared echo delay. */
+/* Whether a pinger_method value reports one shared echo delay. */
 function echoPinger(method) {
-	return echoPingers.includes(String(method || defaults.pinger_method || ''));
+	return echoPingers.includes(methodOrDefault(method));
 }
 
 /*
@@ -699,9 +703,12 @@ return view.extend({
 		o = s.taboption('general', InterfaceValue, 'ping_interface', _('Probe interface'),
 			_('Interface the pings leave through; empty uses the upload interface. Set it when that interface has no route of its own, such as a shaper device in front of pppoe-wan.'));
 		/* The router's devices to pick from; a name typed in is kept as it is. */
-		for (const name of interfaceOptions)
+		for (const name of interfaceOptions) {
+			const option = s.children.find((child) => child.option == name);
+
 			for (const device of devices)
-				s.children.find((option) => option.option == name).value(device);
+				option.value(device);
+		}
 		o = s.taboption('general', form.Flag, 'adjust_dl_shaper_rate', _('Adjust download'),
 			_('Off only observes; on adjusts the download CAKE.'));
 		o = s.taboption('general', form.Flag, 'adjust_ul_shaper_rate', _('Adjust upload'),
@@ -795,7 +802,7 @@ return view.extend({
 			o = a.taboption('logging', form.Value, 'mqtt_password', _('MQTT password'));
 			o.password = true;
 			/* The broker settings show only while sending is on; turned off, they keep their saved values. */
-			for (const name of [ 'mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password' ]) {
+			for (const name of mqttBrokerOptions) {
 				const option = a.children.find((child) => child.option == name);
 
 				option.depends('mqtt_enabled', '1');
@@ -803,7 +810,7 @@ return view.extend({
 			}
 		}
 		else {
-			hidden.push('mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_username', 'mqtt_password');
+			hidden.push(...mqttBrokerOptions);
 		}
 		if (features.tls) {
 			o = a.taboption('logging', form.Flag, 'mqtt_tls', _('Encrypt MQTT with TLS'),
@@ -1022,10 +1029,11 @@ return view.extend({
 		 */
 		return m.render().then((node) => {
 			const remembered = {};
-			const echoBoxes = (section_id) => Object.fromEntries(echoOptions.map((name) => {
-				const holder = node.querySelector(`[id="${a.children.find((o) => o.option == name).cbid(section_id)}"]`);
+			const echoFlags = echoOptions.map((name) => a.children.find((option) => option.option == name));
+			const echoBoxes = (section_id) => Object.fromEntries(echoFlags.map((flag) => {
+				const holder = node.querySelector(`[id="${flag.cbid(section_id)}"]`);
 
-				return [ name, holder ? holder.querySelector('input[type="checkbox"]') : null ];
+				return [ flag.option, holder ? holder.querySelector('input[type="checkbox"]') : null ];
 			}).filter(([ , box ]) => box));
 			const syncEcho = (section_id, method) =>
 				syncEchoBoxes(echoBoxes(section_id), echoPinger(method), remembered, section_id);
@@ -1053,7 +1061,8 @@ return view.extend({
 					option.triggerValidation(section_id);
 			};
 
-			for (const type of [ 'keyup', 'input', 'change', 'widget-change', 'cbi-dynlist-change' ])
+			/* input covers typing and pasting; keyup as well would check every field twice per key. */
+			for (const type of [ 'input', 'change', 'widget-change', 'cbi-dynlist-change' ])
 				node.addEventListener(type, recheck);
 			return node;
 		});

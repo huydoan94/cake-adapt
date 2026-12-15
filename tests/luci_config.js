@@ -820,13 +820,15 @@ delete stored.latency_target;
 
 /* A change in one field checks every field of its instance again. */
 Promise.all([ rendered, nested, loaded ]).then(() => {
-	for (const type of [ 'keyup', 'change', 'widget-change', 'cbi-dynlist-change', 'input' ])
+	for (const type of [ 'change', 'widget-change', 'cbi-dynlist-change', 'input' ])
 		assert.strictEqual(typeof nodeHandlers[type], 'function', `${type} rechecks`);
+	/* One key press fires keyup and input: only input rechecks, so every field is checked once. */
+	assert.strictEqual(nodeHandlers.keyup, undefined, 'keyup does not recheck');
 	declared.forEach((o) => { o.checks = 0; });
-	nodeHandlers.keyup({ target: { closest: () => ({ getAttribute: () => 'main' }) } });
+	nodeHandlers.input({ target: { closest: () => ({ getAttribute: () => 'main' }) } });
 	for (const o of declared)
 		assert.strictEqual(o.checks, o.option.startsWith('_') ? 0 : 1, `${o.option} rechecked`);
-	nodeHandlers.keyup({ target: { closest: () => null } });
+	nodeHandlers.input({ target: { closest: () => null } });
 	/* Typing a rate updates its Mbit/s hint. */
 	const hint = { textContent: '' };
 	const rateHolder = { querySelector: (selector) => selector == '[data-rate-hint]' ? hint : null };
