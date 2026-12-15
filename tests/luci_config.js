@@ -546,16 +546,16 @@ assert.strictEqual(option('ping_interface').renderWidget('main', 0, undefined).p
 	const node = option('max_dl_shaper_rate_kbps').renderWidget('main', 0, '142500');
 	assert.deepStrictEqual(node.attrs, { 'class': 'cake-adapt-rate' });
 	assert.strictEqual(node.nodes[0].widget, 'max_dl_shaper_rate_kbps', 'the stock widget is kept');
-	assert.strictEqual(node.nodes[1].nodes, '= 142.5 Mbit/s');
-	assert.strictEqual(option('min_ul_shaper_rate_kbps').renderWidget('main', 0, undefined).nodes[1].nodes,
-		view.rateHint(option('min_ul_shaper_rate_kbps').placeholder), 'empty: the default placeholder');
+	assert.deepStrictEqual(node.nodes[1].nodes, [ '= 142.5 Mbit/s' ], 'as text');
+	assert.deepStrictEqual(option('min_ul_shaper_rate_kbps').renderWidget('main', 0, undefined).nodes[1].nodes,
+		[ view.rateHint(option('min_ul_shaper_rate_kbps').placeholder) ], 'empty: the default placeholder');
 	/* The idle thresholds are kbit/s too; while empty the hint is for the default placeholder. */
 	for (const name of [ 'connection_active_thr_kbps', 'connection_stall_thr_kbps' ]) {
 		assert.ok(option(name).renderWidget('main', 0, '2500').attrs['class'] == 'cake-adapt-rate', `${name} hint`);
-		assert.strictEqual(option(name).renderWidget('main', 0, '2500').nodes[1].nodes, '= 2.5 Mbit/s');
+		assert.deepStrictEqual(option(name).renderWidget('main', 0, '2500').nodes[1].nodes, [ '= 2.5 Mbit/s' ]);
 		assert.ok(option(name).placeholder, `${name} shows its default`);
-		assert.strictEqual(option(name).renderWidget('main', 0, '').nodes[1].nodes,
-			view.rateHint(option(name).placeholder), `${name} default hint`);
+		assert.deepStrictEqual(option(name).renderWidget('main', 0, '').nodes[1].nodes,
+			[ view.rateHint(option(name).placeholder) ], `${name} default hint`);
 	}
 }
 

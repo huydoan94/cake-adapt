@@ -549,7 +549,7 @@ const RateValue = form.Value.extend({
 	renderWidget(section_id, option_index, cfgvalue) {
 		return E('div', { 'class': 'cake-adapt-rate' }, [
 			this.super('renderWidget', [ section_id, option_index, cfgvalue ]),
-			E('div', { 'class': 'cbi-value-description', 'data-rate-hint': '' }, rateHint(cfgvalue || this.placeholder))
+			E('div', { 'class': 'cbi-value-description', 'data-rate-hint': '' }, [ rateHint(cfgvalue || this.placeholder) ])
 		]);
 	}
 });

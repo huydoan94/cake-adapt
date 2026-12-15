@@ -46,6 +46,11 @@ const DAEMON = '/usr/sbin/cake-adapt';
 const FEATURES_FILE = '/usr/share/cake-adapt/features';
 const unavailable = '–';
 const isReadonlyView = !L.hasViewPermission() || null;
+/*
+ * Text goes into the page only inside an array: LuCI's E() and dom.content()
+ * insert a plain string as HTML, but each string in an array as a text node.
+ * Saved values, the daemon's answers and command output are never markup.
+ */
 
 const callStatus = (section) => rpc.declare({
 	object: `cake-adapt.${section}`,
@@ -383,7 +388,7 @@ return view.extend({
 				throw (res.stderr || res.stdout || _('exit status %d').format(res.code)).trim();
 			return true;
 		}).catch((e) => {
-			ui.addNotification(null, E('p', _('Failed to execute "%s %s %s": %s').format(initScript, action, name, e)));
+			ui.addNotification(null, E('p', [ _('Failed to execute "%s %s %s": %s').format(initScript, action, name, e) ]));
 			return false;
 		});
 	},
@@ -414,24 +419,24 @@ return view.extend({
 			this.cell(d, 'tcp_queue_us', (v) => this.delay(v))
 		];
 
-		return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td' }, title) ].concat(
-			cells.map((c) => E('td', { 'class': 'td' }, c))));
+		return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td' }, [ title ]) ].concat(
+			cells.map((c) => E('td', { 'class': 'td' }, [ c ]))));
 	},
 
 	/* A legend entry: the series name underlined as its line is drawn, then its current value. */
 	legendEntry(name, index) {
-		const value = E('span', {}, unavailable);
+		const value = E('span', {}, [ unavailable ]);
 		const underline = `border-bottom:2px ${index ? 'dashed' : 'solid'} ${seriesColours[index]}`;
 
 		return { value, node: E('span', { 'class': 'cake-adapt-legend' }, [
-			E('strong', { 'style': underline }, name), ' ', value
+			E('strong', { 'style': underline }, [ name ]), ' ', value
 		]) };
 	},
 
 	/* A chart's header: its title on the left, the legend with current values on the right. */
 	chartHeader(title, entries) {
 		return E('div', { 'class': 'cake-adapt-header' }, [
-			E('strong', {}, title), E('div', {}, entries.map((entry) => entry.node))
+			E('strong', {}, [ title ]), E('div', {}, entries.map((entry) => entry.node))
 		]);
 	},
 
@@ -460,7 +465,7 @@ return view.extend({
 		if (!sections.length)
 			body.appendChild(E('div', { 'class': 'alert-message' }, [
 				_('No instance is configured. '),
-				E('a', { 'href': L.url('admin/services/cake-adapt/config') }, _('Configure cake-adapt'))
+				E('a', { 'href': L.url('admin/services/cake-adapt/config') }, [ _('Configure cake-adapt') ])
 			]));
 
 		const views = {};
@@ -470,9 +475,9 @@ return view.extend({
 			enabled[name] = this.isEnabled(uci.get('cake-adapt', name, 'enabled'));
 
 			/* One line: name, state pill, then the summary, as a dashboard row. */
-			const title = E('span', { 'class': 'label' }, _('Waiting for status…'));
+			const title = E('span', { 'class': 'label' }, [ _('Waiting for status…') ]);
 			const details = E('span', {});
-			const state = E('div', { 'class': 'cake-adapt-summary' }, [ E('strong', {}, name), title, details ]);
+			const state = E('div', { 'class': 'cake-adapt-summary' }, [ E('strong', {}, [ name ]), title, details ]);
 			const buttons = {};
 			/*
 			 * The buttons stay disabled while the action runs, whatever a poll
@@ -493,7 +498,7 @@ return view.extend({
 						const problem = done && instances != null ? this.actionProblem(name, action, before, instances[name]) : null;
 
 						if (problem)
-							ui.addNotification(null, E('p', problem));
+							ui.addNotification(null, E('p', [ problem ]));
 					});
 				});
 			};
@@ -503,19 +508,19 @@ return view.extend({
 					'class': buttonClasses[action],
 					'click': () => act(action),
 					'disabled': true
-				}, labels[action]);
+				}, [ labels[action] ]);
 			/* On the summary line, at its right end. */
 			state.appendChild(E('span', { 'class': 'cake-adapt-actions' }, Object.values(buttons)));
 
 			const table = E('table', { 'class': 'table' }, [
 				E('tr', { 'class': 'tr table-titles' }, [
-					E('th', { 'class': 'th' }, _('Direction')),
-					E('th', { 'class': 'th' }, _('Shaper rate')),
-					E('th', { 'class': 'th' }, _('Achieved')),
-					E('th', { 'class': 'th' }, _('Load')),
-					E('th', { 'class': 'th' }, _('Added delay')),
-					E('th', { 'class': 'th' }, _('Bufferbloat')),
-					E('th', { 'class': 'th' }, _('TCP queue'))
+					E('th', { 'class': 'th' }, [ _('Direction') ]),
+					E('th', { 'class': 'th' }, [ _('Shaper rate') ]),
+					E('th', { 'class': 'th' }, [ _('Achieved') ]),
+					E('th', { 'class': 'th' }, [ _('Load') ]),
+					E('th', { 'class': 'th' }, [ _('Added delay') ]),
+					E('th', { 'class': 'th' }, [ _('Bufferbloat') ]),
+					E('th', { 'class': 'th' }, [ _('TCP queue') ])
 				])
 			]);
 			const charts = { download: this.newChart(), upload: this.newChart(), delay: this.newChart() };
@@ -536,7 +541,7 @@ return view.extend({
 				upload: [ this.legendEntry(_('Shaper rate'), 0), this.legendEntry(_('Achieved'), 1) ],
 				delay: [ this.legendEntry(_('Download'), 0), this.legendEntry(_('Upload'), 1) ]
 			};
-			const headings = { download: E('span', {}, _('Download')), upload: E('span', {}, _('Upload')) };
+			const headings = { download: E('span', {}, [ _('Download') ]), upload: E('span', {}, [ _('Upload') ]) };
 
 			/* Each instance is a tab (ui.tabs.initTabGroup below). */
 			/*
@@ -551,7 +556,7 @@ return view.extend({
 				this.chartHeader(headings.upload, legends.upload), charts.upload.node,
 				this.chartHeader(_('Added delay'), legends.delay), charts.delay.node,
 				E('div', { 'class': 'right' }, E('small', {},
-					_('(%d minute window, %d second interval)').format(windowMinutes, pollInterval)))
+					[ _('(%d minute window, %d second interval)').format(windowMinutes, pollInterval) ]))
 			])));
 
 			/* The summary's settings: the pinger and how many reflectors are listed and pinged at a time. */
@@ -575,9 +580,9 @@ return view.extend({
 			const offered = this.actionsOffered(current, enabled[name], isReadonlyView);
 
 			title.className = this.stateClass(current);
-			dom.content(title, this.stateTitle(current));
+			dom.content(title, [ this.stateTitle(current) ]);
 			title.title = instances && instances[name] && instances[name].pid ? _('pid %s').format(instances[name].pid) : '';
-			dom.content(details, this.instanceText(instances, name, current, status, config, Date.now() / 1000));
+			dom.content(details, [ this.instanceText(instances, name, current, status, config, Date.now() / 1000) ]);
 			view.instance = instances ? instances[name] : null;
 			if (!view.busy)
 				for (const action of Object.keys(buttons))
@@ -609,12 +614,12 @@ return view.extend({
 			for (const [ key, label ] of [ [ 'download', _('Download') ], [ 'upload', _('Upload') ] ]) {
 				const dir = status[key];
 
-				dom.content(headings[key], dir && dir.interface ? _('%s (%s)').format(label, dir.interface) : label);
-				dom.content(legends[key][0].value, this.cell(dir, 'shaper_bps', (v) => this.rate(v)));
-				dom.content(legends[key][1].value, this.cell(dir, 'achieved_bps', (v) => this.rate(v)));
+				dom.content(headings[key], [ dir && dir.interface ? _('%s (%s)').format(label, dir.interface) : label ]);
+				dom.content(legends[key][0].value, [ this.cell(dir, 'shaper_bps', (v) => this.rate(v)) ]);
+				dom.content(legends[key][1].value, [ this.cell(dir, 'achieved_bps', (v) => this.rate(v)) ]);
 			}
-			dom.content(legends.delay[0].value, this.cell(d, 'delay_us', (v) => this.delay(v)));
-			dom.content(legends.delay[1].value, this.cell(u, 'delay_us', (v) => this.delay(v)));
+			dom.content(legends.delay[0].value, [ this.cell(d, 'delay_us', (v) => this.delay(v)) ]);
+			dom.content(legends.delay[1].value, [ this.cell(u, 'delay_us', (v) => this.delay(v)) ]);
 		};
 
 		update = () => L.resolveDefault(callProcessList('cake-adapt'), null).then((reply) => {
@@ -638,16 +643,16 @@ return view.extend({
 		 */
 		const build = this.buildText(versionText, featuresText);
 		const heading = E('h2', { 'id': 'cake-adapt-title' }, [
-			_('CAKE Adapt'), build ? E('span', { 'class': 'cake-adapt-build' }, build) : ''
+			_('CAKE Adapt'), build ? E('span', { 'class': 'cake-adapt-build' }, [ build ]) : ''
 		]);
 		const tabmenu = document.getElementById('tabmenu');
 
 		document.getElementById('cake-adapt-title')?.remove();
 		if (tabmenu && tabmenu.parentNode) {
 			tabmenu.parentNode.insertBefore(heading, tabmenu);
-			return E([], [ E('style', {}, pageStyle), body ]);
+			return E([], [ E('style', {}, [ pageStyle ]), body ]);
 		}
-		return E([], [ E('style', {}, pageStyle), heading, body ]);
+		return E([], [ E('style', {}, [ pageStyle ]), heading, body ]);
 	},
 
 	handleSaveApply: null,

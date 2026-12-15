@@ -15,7 +15,13 @@ const execs = [], notes = [];
 let execReply = Promise.resolve({ code: 0 });
 const fs_ = { exec: (cmd, args) => { execs.push([ cmd, ...args ]); return execReply; } };
 const ui = { addNotification: (title, node) => notes.push(node) };
-const E = (tag, attrs, text) => ({ tag, text: typeof attrs == 'string' ? attrs : text });
+/* The view passes text only inside arrays (see the scan below): text is the joined strings. */
+const E = (tag, attrs, children) => {
+	const given = Array.isArray(attrs) || typeof attrs == 'string' ? attrs : children;
+
+	assert.notStrictEqual(typeof given, 'string', `E('${tag}') child given as a plain string`);
+	return { tag, text: Array.isArray(given) ? given.join('') : given };
+};
 const v = new Function('view', 'rpc', 'L', '_', 'E', 'fs', 'ui', src)(
 	{ extend: (o) => o }, { declare: () => () => {} }, L, fmt, E, fs_, ui);
 
@@ -251,6 +257,71 @@ const actions = v.handleAction('main', 'restart').then((done) => {
 	assert.strictEqual(done, false, 'a refused exec');
 	assert.ok(notes.pop().text.includes('Permission denied'));
 });
+
+/*
+ * LuCI inserts a plain string child of E(), dom.content() or dom.append() as
+ * HTML; only strings inside an array become text. Saved values, the daemon's
+ * answers and command output reach the page, so every child here is an array,
+ * an element made by E(), or a named node list.
+ */
+const calls = (text, name) => {
+	const found = [];
+
+	for (let at = text.indexOf(name + '('); at >= 0; at = text.indexOf(name + '(', at + 1)) {
+		if (/[\w.]/.test(text[at - 1] ?? ''))
+			continue;
+		const args = [];
+		let depth = 0, quote = null, start = at + name.length + 1, i = start;
+
+		for (; i < text.length; i++) {
+			const c = text[i];
+
+			if (quote) {
+				if (c == '\\')
+					i++;
+				else if (c == quote)
+					quote = null;
+			}
+			else if (c == "'" || c == '"' || c == '`')
+				quote = c;
+			else if ('([{'.includes(c))
+				depth++;
+			else if (')]}'.includes(c) && depth > 0)
+				depth--;
+			else if (c == ')' || (c == ',' && depth == 0)) {
+				args.push(text.slice(start, i).trim());
+				start = i + 1;
+				if (c == ')')
+					break;
+			}
+		}
+		found.push(args);
+	}
+	return found;
+};
+const nodeLists = [ 'svg', 'panes', 'Object.values(buttons)', 'entries.map((entry) => entry.node)' ];
+const safe = (arg) => arg.startsWith('[') || arg.startsWith('E(') || nodeLists.includes(arg);
+const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+let scanned = 0;
+
+for (const args of calls(code, 'E')) {
+	const child = args[0].startsWith('[') ? args[1] : args[1]?.startsWith('{') ? args[2] : args[1];
+
+	scanned++;
+	if (child != null)
+		assert.ok(safe(child), `E(${args.join(', ')}): child is not text-safe`);
+}
+for (const name of [ 'dom.content', 'dom.append' ])
+	for (const args of calls(code, name)) {
+		scanned++;
+		assert.ok(safe(args[1]), `${name}(${args.join(', ')}): child is not text-safe`);
+	}
+assert.ok(scanned > 30, `the scan found the calls (${scanned})`);
+assert.ok(!/innerHTML/.test(src), 'no innerHTML');
+/* The scan itself catches a plain string, a variable and a formatted value. */
+for (const bad of [ "E('p', problem)", "E('td', { 'class': 'td' }, c)", "dom.content(details, this.text(x))" ])
+	assert.ok(calls(bad, bad.startsWith('dom') ? 'dom.content' : 'E').some((args) =>
+		!safe(bad.startsWith('dom') ? args[1] : args[1].startsWith('{') ? args[2] : args[1])), bad);
 
 /* A section is enabled as the daemon reads the flag. */
 for (const value of [ '1', 'true', 'TRUE', 'yes', 'on', 'On', 'enabled' ])
