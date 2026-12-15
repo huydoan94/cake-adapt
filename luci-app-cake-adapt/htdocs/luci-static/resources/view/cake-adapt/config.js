@@ -518,6 +518,19 @@ function deviceNames(devices) {
  * below the open tab; a placeholder and a button title say what they are for.
  */
 const InstancesSection = form.TypedSection.extend({
+	/*
+	 * Stock form.js gives an instance's Delete button the plain cbi-button
+	 * class; the remove class that tables' Delete buttons carry makes every
+	 * theme draw it as the destructive action it is.
+	 */
+	renderContents(cfgsections, nodes) {
+		const node = this.super('renderContents', [ cfgsections, nodes ]);
+
+		for (const button of node.querySelectorAll ? node.querySelectorAll('.cbi-section-remove > .cbi-button') : [])
+			button.classList.add('cbi-button-remove');
+		return node;
+	},
+
 	renderSectionAdd(extra_class) {
 		const node = this.super('renderSectionAdd', [ extra_class ]);
 		const name = node.querySelector ? node.querySelector('.cbi-section-create-name') : null;

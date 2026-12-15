@@ -93,6 +93,13 @@ class Section {
 		return Object.fromEntries(this.children.map((o) => [ o.option, screen[o.option] ]));
 	}
 	cfgsections() { return [ 'main', 'guest' ]; }
+	/* Stock form.js: each instance with its Delete button, plain cbi-button. */
+	renderContents(cfgsections) {
+		const buttons = cfgsections.map(() => ({ classes: [ 'cbi-button' ], classList: { add(c) { this.owner.classes.push(c); } } }));
+
+		buttons.forEach((b) => { b.classList.owner = b; });
+		return { buttons, querySelectorAll: (selector) => selector == '.cbi-section-remove > .cbi-button' ? buttons : [] };
+	}
 	loadChildren(sid) { return Promise.resolve(this.children.map((o) => `${sid}:${o.option}`)); }
 	renderUCISection(sid) { return Promise.resolve([ `tabs of ${sid}` ]); }
 }
@@ -580,6 +587,9 @@ assert.strictEqual(outer.addbtntitle, 'Add instance');
 	assert.strictEqual(add.extra_class, 'extra', 'stock rendering is kept');
 	assert.ok(add.name.placeholder.startsWith('New instance name'));
 }
+/* Each instance's Delete button carries LuCI's remove class, so themes draw it as destructive. */
+assert.deepStrictEqual(outer.renderContents([ 'main', 'guest' ]).buttons.map((b) => b.classes),
+	[ [ 'cbi-button', 'cbi-button-remove' ], [ 'cbi-button', 'cbi-button-remove' ] ]);
 /* A new instance starts with the six starter reflectors, set before the save, so it can be saved as it is. */
 {
 	const calls = [];
