@@ -23,8 +23,6 @@ const seriesColours = [ '#3b82f6', '#22a35a' ];
  * dark, fits without rules of its own.
  */
 const pageStyle = `
-#cake-adapt-title { margin: 0.5em 0 0.75em }
-.cake-adapt-build { font-size: 50%; font-weight: normal; opacity: 0.75; margin-left: 0.6em; white-space: nowrap }
 .cake-adapt-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6em; padding: 0.4em 0 0.75em }
 .cake-adapt-summary > strong { font-size: 120% }
 .cake-adapt-actions { display: flex; gap: 0.4em; margin-left: auto }
@@ -106,6 +104,13 @@ return view.extend({
 			words.includes('mqtt') ? _('MQTT') : null,
 			words.includes('tls') ? _('SSL') : null
 		].filter((part) => part).join(' · ');
+	},
+
+	/* The page description, ending with the installed build when known. */
+	description(build) {
+		const text = _('Live state of each instance, its CAKE qdiscs and its reflectors.');
+
+		return build ? _('%s Installed: %s.').format(text, build) : text;
 	},
 
 	/* cake-adapt -D: one "name=value" line per option. */
@@ -481,7 +486,17 @@ return view.extend({
 		 * tab menu before the panes' parent, so that parent needs a parent too.
 		 */
 		const panes = E('div');
-		const body = E('div', { 'class': 'cbi-map' }, panes);
+		/*
+		 * The title and description as form.Map renders the Configuration
+		 * page's (an h2 named content, then .cbi-map-descr), so every theme
+		 * draws both pages' headers alike.
+		 */
+		const build = this.buildText(versionText, featuresText);
+		const body = E('div', { 'class': 'cbi-map' }, [
+			E('h2', { 'name': 'content' }, [ _('CAKE Adapt') ]),
+			E('div', { 'class': 'cbi-map-descr' }, [ this.description(build) ]),
+			panes
+		]);
 		const labels = { start: _('Start'), restart: _('Restart'), stop: _('Stop') };
 		/*
 		 * Start is the positive action and Stop the destructive one, filled red
@@ -688,23 +703,7 @@ return view.extend({
 		if (sections.length)
 			ui.tabs.initTabGroup(panes.childNodes);
 
-		/*
-		 * The title, with the build, above the page tabs (Status, Configuration):
-		 * every theme leaves an empty #tabmenu for its menu script to fill, so the
-		 * title goes before it; without one it stays at the top of the view.
-		 */
-		const build = this.buildText(versionText, featuresText);
-		const heading = E('h2', { 'id': 'cake-adapt-title' }, [
-			_('CAKE Adapt'), build ? E('span', { 'class': 'cake-adapt-build' }, [ build ]) : ''
-		]);
-		const tabmenu = document.getElementById('tabmenu');
-
-		document.getElementById('cake-adapt-title')?.remove();
-		if (tabmenu && tabmenu.parentNode) {
-			tabmenu.parentNode.insertBefore(heading, tabmenu);
-			return E([], [ E('style', {}, [ pageStyle ]), body ]);
-		}
-		return E([], [ E('style', {}, [ pageStyle ]), heading, body ]);
+		return E([], [ E('style', {}, [ pageStyle ]), body ]);
 	},
 
 	handleSaveApply: null,

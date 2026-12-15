@@ -341,6 +341,11 @@ assert.deepStrictEqual(v.reflectorCells({ address: '9.9.9.9', active: false, rtt
 assert.deepStrictEqual(v.reflectorCells({ address: '8.8.8.8', active: true, missed: 0 }, 4),
 	[ '8.8.8.8', 'Active', '–', '–', '–', '–', '0 of 4' ]);
 
+/* The description names the installed build, or leaves it out when unknown. */
+assert.strictEqual(v.description('cake-adapt 1.0.8-r1 · MQTT · SSL'),
+	'Live state of each instance, its CAKE qdiscs and its reflectors. Installed: cake-adapt 1.0.8-r1 · MQTT · SSL.');
+assert.strictEqual(v.description(''), 'Live state of each instance, its CAKE qdiscs and its reflectors.');
+
 /* A section is enabled as the daemon reads the flag. */
 for (const value of [ '1', 'true', 'TRUE', 'yes', 'on', 'On', 'enabled' ])
 	assert.strictEqual(v.isEnabled(value), true, value);
