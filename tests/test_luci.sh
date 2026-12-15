@@ -25,7 +25,8 @@ tls
 # outside the table, minus config_file, log_file_path_override, ping_extra_args
 # and ping_prefix_string, which only root sets, in /etc/cake-adapt/exec. The view names each option on the line of its
 # taboption call, on the instance section (s) or on the nested Advanced
-# section (a); names starting with _ (the nested section's holder) are not
+# section (a), with a form class or one of the view's own (InterfaceValue,
+# RateValue); names starting with _ (the nested section's holder) are not
 # options.
 daemon=$(sed -n '/^static const struct option_binding options\[\]/,/^};/p' ../src/config/options.c |
 	grep -ow 'OPTION_[A-Z0-9_]*' |
@@ -33,7 +34,7 @@ daemon=$(sed -n '/^static const struct option_binding options\[\]/,/^};/p' ../sr
 		sed -n "s/^#define $constant \"\(.*\)\"/\1/p" ../src/constants/options.h
 	done | grep -v -e '^config_file$' -e '^log_file_path_override$' -e '^ping_extra_args$' \
 		-e '^ping_prefix_string$' | sort)
-view=$(sed -n "s/.*[sa]\.taboption([^,]*, *form\.[A-Za-z]*, *'\([a-zA-Z0-9_]*\)'.*/\1/p" \
+view=$(sed -n "s/.*[sa]\.taboption([^,]*, *\(form\.\)\{0,1\}[A-Za-z]*, *'\([a-zA-Z0-9_]*\)'.*/\2/p" \
 	"$app/htdocs/luci-static/resources/view/cake-adapt/config.js" |
 	grep -v -e '^reflectors$' -e '^_' | sort -u)
 [ "$daemon" = "$view" ] || {

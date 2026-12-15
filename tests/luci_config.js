@@ -19,6 +19,20 @@ String.prototype.format = function(...a) {
 	return this.replace(/%[sd]/g, () => String(a.shift()));
 };
 
+/*
+ * LuCI's Class.extend and this.super(name, args): a subclass whose methods can
+ * call the ones they override.
+ */
+function extendable(base) {
+	base.extend = function(props) {
+		const parent = this;
+		const extended = class extends parent {};
+		Object.assign(extended.prototype, props);
+		extended.prototype.super = function(name, args) { return parent.prototype[name].apply(this, args); };
+		return extended;
+	};
+	return base;
+}
 /* Just enough of form.* to build the view and see which options it declares. */
 class Option {
 	constructor(section, option, title, description) {
@@ -41,24 +55,29 @@ class Option {
 		}
 		return Promise.resolve();
 	}
-	depends(...values) { this.dependencies = values; }
-}
-class Value extends Option {}
-class ListValue extends Value {
+	/* Each call is one alternative (LuCI shows the field when any matches); dependencies is the last. */
+	depends(...values) { (this.alternatives ??= []).push(values); this.dependencies = values; }
+	/* As AbstractValue: choices; a Value with choices renders as a combobox. */
 	value(key, label) { (this.choices ??= []).push([ key, label ]); }
+	/* The widget stock form.js would build, with what it would show while empty. */
+	renderWidget(sid, index, cfgvalue) { return { widget: this.option, sid, cfgvalue, placeholder: this.placeholder }; }
 }
+extendable(Option);
+class Value extends Option {}
+class ListValue extends Value {}
 class Flag extends Value { constructor(...a) { super(...a); this.enabled = '1'; } }
 class DynamicList extends Value {}
 class DummyValue extends Option {}
+class Button extends Option {}
 /* Every section the view creates, the outer one first; what is on screen, by option name. */
 const sections = [];
 let screen = {}, nodeHandlers;
 class Section {
 	constructor(...args) { this.args = args; this.children = []; this.tabs = []; sections.push(this); }
-	static extend(props) {
-		const extended = class extends this {};
-		Object.assign(extended.prototype, props);
-		return extended;
+	/* Stock form.js: the new-instance name box and button, below the section. */
+	renderSectionAdd(extra_class) {
+		const name = { className: 'cbi-section-create-name' };
+		return { extra_class, name, querySelector: (selector) => selector == '.cbi-section-create-name' ? name : null };
 	}
 	tab(name) { this.tabs.push(name); }
 	taboption(tab, cls, name, ...rest) {
@@ -96,8 +115,11 @@ class NamedSection extends Section {
 	constructor(map, sid, ...args) { super(map, sid, ...args); this.section = sid; }
 	cfgsections() { return [ this.section ]; }
 }
-const form = { Map, TypedSection: Section, NamedSection, SectionValue, Value, ListValue, Flag, DynamicList, DummyValue };
+extendable(Section);
+const form = { Map, TypedSection: Section, NamedSection, SectionValue, Value, ListValue, Flag, DynamicList, DummyValue, Button };
 global.E = (tag, attrs, nodes) => ({ tag, attrs, nodes });
+/* The browser's CustomEvent, as far as the view uses it. */
+global.CustomEvent ??= class { constructor(type, init) { this.type = type; Object.assign(this, init); } };
 /* Nothing is kept between two calls here, as when a moment passes between them. */
 const realSetTimeout = global.setTimeout;
 global.setTimeout = (fn) => fn();
@@ -111,16 +133,50 @@ const fsStub = {
 	exec_direct: (path, args) => (path == '/usr/sbin/cake-adapt' && args.join(' ') == '-D') ?
 		Promise.resolve(daemonDefaults) : Promise.reject(new Error('PermissionError'))
 };
+/* The router's devices, as network.getDevices() gives them. */
+const device = (name, type) => ({ getName: () => name, getType: () => type });
+const routerDevices = [ device('wan', 'ethernet'), device('lo', 'ethernet'), device('ifb4wan', 'ethernet'),
+	device('br-lan', 'bridge'), device('@wan6', 'alias'), device('eth0', 'ethernet'), device('wan', 'ethernet') ];
+const networkStub = { getDevices: () => Promise.resolve(routerDevices) };
 const uciStub = {
 	load: (config) => Promise.resolve(config),
 	get: (config, sid, name) => stored[name],
 	sections: (config, type) => (config == 'cake-adapt' && type == 'cake_adapt') ? uciSections : []
 };
 global.L = { resolveDefault: (promise, fallback) => promise.catch(() => fallback) };
-const view = new Function('view', 'form', 'fs', 'uci', '_', 'validation', src)(
-	{ extend: (o) => o }, form, fsStub, uciStub, (s) => s,
+const view = new Function('view', 'form', 'fs', 'network', 'uci', '_', 'validation', src)(
+	{ extend: (o) => o }, form, fsStub, networkStub, uciStub, (s) => s,
 	{ parseIPv4: (s) => require('net').isIP(s) == 4, parseIPv6: (s) => require('net').isIP(s) == 6 });
 const { instanceErrors: errorsWith, reflectorError, reflectorTooLong, latencyChecked, defaults, scales, parseFeatures, parseDefaults } = view;
+
+/* config.c resolve_interfaces: what an empty interface field stands for. */
+const derived = (name, values) => view.derivedInterface(name, (n) => values[n] ?? '');
+assert.strictEqual(derived('ul_if', { interface: 'wan' }), 'wan');
+assert.strictEqual(derived('dl_if', { interface: 'wan' }), 'ifb4wan');
+assert.strictEqual(derived('ping_interface', { interface: 'wan' }), 'wan');
+/* The IFB name is cut to 15 characters, as SQM names it and the daemon looks it up. */
+assert.strictEqual(derived('dl_if', { interface: 'abcdefghijklmno' }), 'ifb4abcdefghijk');
+assert.strictEqual(derived('dl_if', { interface: '' }), '');
+/* A ul_if/dl_if pair replaces the derived pair; the pings then leave through ul_if. */
+assert.strictEqual(derived('ul_if', { interface: 'wan', ul_if: 'eth1', dl_if: 'ifb4eth1' }), '');
+assert.strictEqual(derived('dl_if', { interface: 'wan', ul_if: 'eth1', dl_if: 'ifb4eth1' }), '');
+assert.strictEqual(derived('ping_interface', { interface: 'wan', ul_if: 'eth1', dl_if: 'ifb4eth1' }), 'eth1');
+assert.strictEqual(derived('interface', { interface: 'wan' }), '');
+
+/* A shaper rate in Mbit/s; nothing for what is not a decimal. */
+assert.strictEqual(view.rateHint('142500'), '= 142.5 Mbit/s');
+assert.strictEqual(view.rateHint('50000'), '= 50 Mbit/s');
+assert.strictEqual(view.rateHint(' 800 '), '= 0.8 Mbit/s');
+assert.strictEqual(view.rateHint('1234.5'), '= 1.2345 Mbit/s');
+assert.strictEqual(view.rateHint('0'), '= 0 Mbit/s');
+assert.strictEqual(view.rateHint('1000000'), '= 1000 Mbit/s');
+assert.strictEqual(view.rateHint('00050000'), '= 50 Mbit/s');
+for (const text of [ '', undefined, 'abc', '-5', '1e5' ])
+	assert.strictEqual(view.rateHint(text), '', `no hint for ${text}`);
+
+/* The devices offered: real ones once each, sorted, without lo and the @network aliases. */
+assert.deepStrictEqual(view.deviceNames(routerDevices), [ 'br-lan', 'eth0', 'ifb4wan', 'wan' ]);
+assert.deepStrictEqual(view.deviceNames(undefined), []);
 
 /* The daemon's "name=value" lines; a value may be empty or contain "=". */
 assert.deepStrictEqual(parseDefaults('a=1\nb=\nc=x=y\n\nbad\n'), { a: '1', b: '', c: 'x=y' });
@@ -144,6 +200,7 @@ assert.deepStrictEqual(parseFeatures('mqtt\ntls\n'), { mqtt: true, tls: true });
 const loaded = view.load().then((data) => {
 	assert.deepStrictEqual(parseFeatures(data[1]), features);
 	assert.strictEqual(data[2], daemonDefaults, 'load() asks the daemon for its defaults');
+	assert.strictEqual(data[3], routerDevices, "load() reads the router's devices");
 	delete files['/usr/share/cake-adapt/features'];
 	return view.load();
 }).then((data) => {
@@ -410,7 +467,7 @@ assert.deepStrictEqual(instanceErrors((name) => ({
 })[name]), [], 'every default at once is valid');
 
 /* Drift: the view declares every option the rules and the table mention, and builds its widgets. */
-const rendered = view.render([ 'cake-adapt', featureText, daemonDefaults ]);
+const rendered = view.render([ 'cake-adapt', featureText, daemonDefaults, routerDevices ]);
 const [ outer, advanced ] = sections;
 const declared = sections.flatMap((sec) => sec.children);
 const allOptions = declared.filter((o) => !o.option.startsWith('_'));
@@ -421,6 +478,138 @@ assert.ok(option('pinger_method') instanceof ListValue, 'pinger_method is a drop
 assert.deepStrictEqual(option('pinger_method').choices.map(([ key ]) => key),
 	[ '', 'fping', 'fping-ts', 'irtt', 'native', 'native-ts' ]);
 assert.strictEqual(option('pinger_method').choices[0][1], 'Default (native)');
+/* Each method says what it is. */
+for (const [ key, label ] of option('pinger_method').choices.slice(1))
+	assert.ok(label.startsWith(`${key}: `) && label.length > key.length + 2, `${key} label: ${label}`);
+assert.ok(view.pingerLabels['native-ts'].includes('IPv4 only'));
+/* The IRTT session length shows for irtt only, and keeps a saved value while hidden. */
+assert.deepStrictEqual(option('irtt_session_duration_m').dependencies, [ 'pinger_method', 'irtt' ]);
+assert.strictEqual(option('irtt_session_duration_m').retain, true);
+/* Only an echo pinger (native, fping; empty is the daemon's default, native) has a delay to attribute. */
+for (const [ method, echo ] of [ [ '', true ], [ 'native', true ], [ 'fping', true ], [ 'native-ts', false ], [ 'fping-ts', false ], [ 'irtt', false ] ])
+	assert.strictEqual(view.echoPinger(method), echo, `echo pinger: ${method}`);
+/* The TCP tab: attribution and the timestamp request always show (greyed out without an echo pinger), a banner for the others. */
+for (const name of [ 'tcp_delay_attribution', 'tcp_ts_request' ])
+	assert.strictEqual(option(name).alternatives, undefined, `${name} is never hidden`);
+{
+	/* Greyed out and unticked without an echo pinger; the tick comes back with one; per instance. */
+	const box = (checked) => ({ checked, disabled: false });
+	const boxes = { tcp_delay_attribution: box(true), tcp_ts_request: box(false) };
+	const remembered = {};
+	view.syncEchoBoxes(boxes, true, remembered, 'main');
+	assert.deepStrictEqual(boxes, { tcp_delay_attribution: box(true), tcp_ts_request: box(false) }, 'echo: unchanged');
+	view.syncEchoBoxes(boxes, false, remembered, 'main');
+	assert.deepStrictEqual(boxes, { tcp_delay_attribution: { checked: false, disabled: true }, tcp_ts_request: { checked: false, disabled: true } });
+	/* Another change while still without an echo pinger keeps what was remembered. */
+	view.syncEchoBoxes(boxes, false, remembered, 'main');
+	view.syncEchoBoxes(boxes, true, remembered, 'main');
+	assert.deepStrictEqual(boxes, { tcp_delay_attribution: box(true), tcp_ts_request: box(false) }, 'ticks come back');
+	const guest = { tcp_delay_attribution: { checked: false, disabled: true } };
+	view.syncEchoBoxes(guest, true, remembered, 'guest');
+	assert.deepStrictEqual(guest, { tcp_delay_attribution: box(false) }, 'nothing remembered for another instance');
+}
+{
+	const banner = advanced.children.find((o) => o.option == '_tcp_needs_echo');
+	assert.ok(banner instanceof DummyValue && banner.tab == 'tcp' && banner.rawhtml);
+	assert.ok(banner.default.includes('alert-message') && banner.default.includes('echo pinger'));
+	assert.deepStrictEqual(banner.alternatives,
+		[ [ 'pinger_method', 'fping-ts' ], [ 'pinger_method', 'irtt' ], [ 'pinger_method', 'native-ts' ] ], 'the banner shows for the other methods');
+	assert.ok(advanced.children.indexOf(banner) < advanced.children.indexOf(option('tcp_delay_attribution')), 'banner first');
+}
+/* The upload ACK share works with every pinger. */
+assert.strictEqual(option('ul_congest_ack_share').dependencies, undefined);
+
+for (const name of [ 'adjust_dl_shaper_rate', 'adjust_ul_shaper_rate' ])
+	assert.ok(option(name).description.startsWith('Off only observes'), `${name} description`);
+
+/* Interface fields offer the router's devices; a typed name stays possible (a combobox). */
+for (const name of [ 'interface', 'ul_if', 'dl_if', 'ping_interface' ]) {
+	assert.ok(!(option(name) instanceof ListValue), `${name} is a text field with choices`);
+	assert.deepStrictEqual(option(name).choices.map(([ key ]) => key), [ 'br-lan', 'eth0', 'ifb4wan', 'wan' ], `${name} choices`);
+}
+/* While empty, each shows what the daemon will use for this instance, from what is saved. */
+stored.interface = 'wan';
+assert.strictEqual(option('dl_if').renderWidget('main', 0, undefined).placeholder, 'ifb4wan (from Interface)');
+assert.strictEqual(option('ul_if').renderWidget('main', 0, undefined).placeholder, 'wan (from Interface)');
+assert.strictEqual(option('ping_interface').renderWidget('main', 0, undefined).placeholder, 'wan (upload interface)');
+assert.strictEqual(option('interface').renderWidget('main', 0, 'wan').placeholder, null, 'Interface derives from nothing');
+Object.assign(stored, { ul_if: 'eth1', dl_if: 'ifb4eth1' });
+assert.strictEqual(option('dl_if').renderWidget('main', 0, 'ifb4eth1').placeholder, null, 'no derived pair once a pair is set');
+assert.strictEqual(option('ping_interface').renderWidget('main', 0, undefined).placeholder, 'eth1 (upload interface)');
+delete stored.interface; delete stored.ul_if; delete stored.dl_if;
+assert.strictEqual(option('ping_interface').renderWidget('main', 0, undefined).placeholder, null);
+
+/* Shaper rate fields show their value in Mbit/s under the widget stock LuCI builds. */
+{
+	const node = option('max_dl_shaper_rate_kbps').renderWidget('main', 0, '142500');
+	assert.deepStrictEqual(node.attrs, { 'class': 'cake-adapt-rate' });
+	assert.strictEqual(node.nodes[0].widget, 'max_dl_shaper_rate_kbps', 'the stock widget is kept');
+	assert.strictEqual(node.nodes[1].nodes, '= 142.5 Mbit/s');
+	assert.strictEqual(option('min_ul_shaper_rate_kbps').renderWidget('main', 0, undefined).nodes[1].nodes,
+		view.rateHint(option('min_ul_shaper_rate_kbps').placeholder), 'empty: the default placeholder');
+	/* The idle thresholds are kbit/s too; while empty the hint is for the default placeholder. */
+	for (const name of [ 'connection_active_thr_kbps', 'connection_stall_thr_kbps' ]) {
+		assert.ok(option(name).renderWidget('main', 0, '2500').attrs['class'] == 'cake-adapt-rate', `${name} hint`);
+		assert.strictEqual(option(name).renderWidget('main', 0, '2500').nodes[1].nodes, '= 2.5 Mbit/s');
+		assert.ok(option(name).placeholder, `${name} shows its default`);
+		assert.strictEqual(option(name).renderWidget('main', 0, '').nodes[1].nodes,
+			view.rateHint(option(name).placeholder), `${name} default hint`);
+	}
+}
+
+/* The new-instance box says what it is for. */
+assert.strictEqual(outer.addbtntitle, 'Add instance');
+{
+	const add = outer.renderSectionAdd('extra');
+	assert.strictEqual(add.extra_class, 'extra', 'stock rendering is kept');
+	assert.ok(add.name.placeholder.startsWith('New instance name'));
+}
+/* A new instance starts with the six starter reflectors, set before the save, so it can be saved as it is. */
+{
+	const calls = [];
+	outer.sectiontype = 'cake_adapt';
+	outer.map = {
+		config: 'cake-adapt',
+		data: {
+			add: (config, type, name) => { calls.push([ 'add', config, type, name ]); return name; },
+			set: (config, sid, name, value) => calls.push([ 'set', config, sid, name, value ])
+		},
+		save: (...args) => { calls.push([ 'save', ...args ]); return 'saved'; }
+	};
+	assert.strictEqual(outer.handleAdd({}, 'wan2'), 'saved');
+	assert.deepStrictEqual(calls, [
+		[ 'add', 'cake-adapt', 'cake_adapt', 'wan2' ],
+		[ 'set', 'cake-adapt', 'wan2', 'reflectors', view.starterReflectors ],
+		[ 'save', null, true ] ]);
+	delete outer.map;
+	assert.deepStrictEqual(view.starterReflectors,
+		[ '1.1.1.1', '8.8.8.8', '94.140.14.15', '208.67.222.123', '156.154.70.1', '185.228.168.9' ]);
+	assert.ok(!view.starterReflectors.some((target) => target.startsWith('9.9.9.')), 'no Quad9');
+	/* Every starter passes the view's own reflector check, and all are in the shipped list. */
+	const shipped = fs.readFileSync(require('path').join(__dirname, '..', 'files', 'cake-adapt.config'), 'utf8');
+	view.starterReflectors.forEach((target, i) => {
+		assert.strictEqual(view.reflectorError(target, view.starterReflectors.slice(i + 1)), true, target);
+		assert.ok(shipped.includes(`list reflectors '${target}'`), `${target} shipped`);
+	});
+}
+/* The Reflectors tab's button puts the starter list in the field and rechecks; it never writes itself. */
+{
+	const button = declared.find((o) => o.option == '_default_reflectors');
+	assert.ok(button instanceof Button && button.tab == 'reflectors');
+	assert.ok(button.description.includes('185.228.168.9'));
+	let shown, sent;
+	const widget = { setValue: (v) => { shown = v; }, node: { dispatchEvent: (e) => { sent = e; } } };
+	const section = button.section;
+	button.section = { getUIElement: (sid, name) => (sid == 'main' && name == 'reflectors') ? widget : null };
+	button.onclick({}, 'main');
+	button.section = section;
+	assert.deepStrictEqual(shown, view.starterReflectors);
+	assert.ok(shown !== view.starterReflectors, 'a copy, so the widget cannot change the starters');
+	assert.strictEqual(sent.type, 'cbi-dynlist-change');
+	assert.ok(sent.bubbles);
+	assert.strictEqual(button.write(), undefined);
+	assert.strictEqual(button.remove(), undefined);
+}
 /* Each option is declared once, across both sections. */
 assert.strictEqual(new Set(options).size, options.length, `duplicates: ${options.filter((n, i) => options.indexOf(n) != i)}`);
 /* What the package cannot use is not shown; the MQTT switch only while an instance has it on. */
@@ -473,7 +662,10 @@ for (const o of declared)
 	assert.ok(o.section.tabs.includes(o.tab), `${o.option} is in a tab of its section`);
 for (const tab of advanced.tabs)
 	assert.ok(advanced.children.some((o) => o.tab == tab), `${tab} has options`);
-assert.ok(!advanced.children.some((o) => o.option.startsWith('_')), 'no heading rows are left');
+assert.deepStrictEqual(advanced.children.filter((o) => o.option.startsWith('_')).map((o) => o.option),
+	[ '_tcp_needs_echo' ], 'no heading rows are left; only the TCP banner');
+assert.deepStrictEqual(outer.children.filter((o) => o.option.startsWith('_')).map((o) => o.option),
+	[ '_default_reflectors', '_advanced' ], 'the outer helpers: the reflector button and Advanced');
 for (const name of [ 'enabled', 'interface', 'max_ul_shaper_rate_kbps', 'reflectors' ])
 	assert.strictEqual(option(name).section, outer, `${name} stays outside Advanced`);
 for (const name of [ 'no_pingers', 'tcp_ts_request', 'log_to_file', 'alpha_delta_ewma' ])
@@ -559,6 +751,11 @@ assert.ok(show({ reflectors: [ '1.1.1.1' ] }, 'reflectors', '1.1.1.1 ').includes
 assert.ok(show({ reflectors: [ '1.1.1.1' ] }, 'reflectors', '1.1.1.1').includes('duplicate reflector'));
 assert.strictEqual(show({ enabled: '0', adjust_dl_shaper_rate: '0', adjust_ul_shaper_rate: '0', reflectors: [] }, 'reflectors', 'bad host'), true, 'no host rule while nothing runs');
 assert.ok(show({ enabled: '0', adjust_dl_shaper_rate: '0', adjust_ul_shaper_rate: '0' }, 'reflectors', 'a'.repeat(256)).includes('too long'));
+/* A hidden attribution does not block saving with a timestamp pinger: saving clears it. */
+assert.strictEqual(show({ pinger_method: 'native-ts', tcp_delay_attribution: '1', tcp_ts_request: '1' }, 'pinger_method', 'native-ts'), true);
+assert.strictEqual(show({ pinger_method: 'fping-ts', tcp_delay_attribution: '1' }, 'tcp_delay_attribution', '1'), true);
+/* With an echo pinger the rules still apply. */
+assert.ok(show({ pinger_method: 'native', tcp_ts_request: '1' }, 'tcp_ts_request', '1').includes('needs tcp_delay_attribution'));
 /* The stored legacy target reaches the checks. */
 stored.latency_target = '1.1.1.1';
 assert.strictEqual(show({ reflectors: [], no_pingers: '' }, 'reflectors', ''), true);
@@ -573,6 +770,14 @@ Promise.all([ rendered, nested, loaded ]).then(() => {
 	for (const o of declared)
 		assert.strictEqual(o.checks, o.option.startsWith('_') ? 0 : 1, `${o.option} rechecked`);
 	nodeHandlers.keyup({ target: { closest: () => null } });
+	/* Typing a rate updates its Mbit/s hint. */
+	const hint = { textContent: '' };
+	const rateHolder = { querySelector: (selector) => selector == '[data-rate-hint]' ? hint : null };
+	nodeHandlers.input({ target: { value: '75000', closest: (selector) => selector == '.cake-adapt-rate' ? rateHolder : null } });
+	assert.strictEqual(hint.textContent, '= 75 Mbit/s');
+	/* Emptied, it shows the default the placeholder names. */
+	nodeHandlers.input({ target: { value: '', placeholder: '2000', closest: (selector) => selector == '.cake-adapt-rate' ? rateHolder : null } });
+	assert.strictEqual(hint.textContent, '= 2 Mbit/s');
 
 	/* The per-tick cache, with the real timer: a second ask in the same tick reuses the first answer. */
 	global.setTimeout = realSetTimeout;

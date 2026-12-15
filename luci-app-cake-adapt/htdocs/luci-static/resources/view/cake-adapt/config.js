@@ -2,6 +2,7 @@
 'require view';
 'require form';
 'require fs';
+'require network';
 'require uci';
 'require validation';
 
@@ -107,6 +108,31 @@ const textSizes = {
 	mqtt_password: STRING_SIZE, mqtt_ca_file: STRING_SIZE
 };
 const pingerMethods = [ 'fping', 'fping-ts', 'irtt', 'native', 'native-ts' ];
+/* What each method is, in the dropdown. */
+const pingerLabels = {
+	'fping': _('fping: needs the fping package'),
+	'fping-ts': _('fping-ts: fping with ICMP timestamps, IPv4 only'),
+	'irtt': _('irtt: needs the irtt package and irtt servers'),
+	'native': _('native: built-in ICMP echo'),
+	'native-ts': _('native-ts: built-in ICMP timestamps, IPv4 only')
+};
+/* The echo pingers: one shared round-trip delay, which TCP timestamps can attribute (validate.c). */
+const echoPingers = [ 'fping', 'native' ];
+/* The options that need an echo pinger; the TCP tab hides them for the others. */
+/*
+ * The reflectors a new instance starts with, and the Reflectors tab's button
+ * restores: one numeric IPv4 address per provider, so every pinger method
+ * accepts them and one provider's outage costs one reflector. All are in the
+ * shipped list; Quad9 is left out because it announced it will stop replying
+ * to pings (user, 2026-12-15).
+ */
+const starterReflectors = [ '1.1.1.1', '8.8.8.8', '94.140.14.15', '208.67.222.123', '156.154.70.1', '185.228.168.9' ];
+const echoOptions = [ 'tcp_delay_attribution', 'tcp_ts_request' ];
+/* SQM names its ingress IFB "ifb4<interface>", cut to fit a kernel interface name (config.c). */
+const IFB_PREFIX = 'ifb4';
+const interfaceOptions = [ 'interface', 'ul_if', 'dl_if', 'ping_interface' ];
+const rateOptions = [ 'min', 'base', 'max' ].flatMap((level) =>
+	[ 'dl', 'ul' ].map((direction) => `${level}_${direction}_shaper_rate_kbps`));
 const UINT_MAX = 4294967295n, UINT64_MAX = (1n << 64n) - 1n;
 /* The daemon's size_t; the smaller, 32-bit one, as the x86 and 32-bit builds have it. */
 const SIZE_MAX = UINT_MAX;
@@ -401,6 +427,133 @@ function instanceErrors(screen, features) {
 }
 
 /*
+ * config.c resolve_interfaces: the interface an empty field stands for, from
+ * value(name), the instance's text for each interface option; '' when the
+ * daemon derives nothing (no interface, or a ul_if/dl_if pair set).
+ */
+function derivedInterface(name, value) {
+	const interfaceName = value('interface');
+	const pairSet = value('ul_if') != '' || value('dl_if') != '';
+
+	switch (name) {
+	case 'ul_if':
+		return pairSet ? '' : interfaceName;
+	case 'dl_if':
+		return (pairSet || interfaceName == '') ? '' :
+			IFB_PREFIX + interfaceName.slice(0, IFNAME_SIZE - 1 - IFB_PREFIX.length);
+	case 'ping_interface':
+		return value('ul_if') || interfaceName;
+	}
+	return '';
+}
+
+/* Whether a pinger_method value (empty: the daemon's default) reports one shared echo delay. */
+function echoPinger(method) {
+	return echoPingers.includes(String(method || defaults.pinger_method || ''));
+}
+
+/*
+ * The checkboxes of the options that need an echo pinger (echoOptions), by
+ * name, for an instance: greyed out and unticked without an echo pinger, so
+ * they save as off; a tick taken away is kept in remembered (by key) and comes
+ * back when an echo pinger is chosen again.
+ */
+function syncEchoBoxes(boxes, echo, remembered, key) {
+	for (const name of Object.keys(boxes)) {
+		const box = boxes[name];
+
+		if (!echo && !box.disabled) {
+			remembered[`${key}.${name}`] = box.checked;
+			box.checked = false;
+		}
+		else if (echo && box.disabled) {
+			box.checked = remembered[`${key}.${name}`] ?? box.checked;
+		}
+		box.disabled = !echo;
+	}
+}
+
+/* A rate in kbit/s as Mbit/s, for the hint under its field; '' unless a decimal. */
+function rateHint(text) {
+	const found = /^([0-9]+)(?:\.([0-9]+))?$/.exec(String(text ?? '').trim());
+
+	if (!found)
+		return '';
+
+	/* Exact: the decimal point moves three places left, as text. */
+	const whole = found[1].padStart(4, '0');
+	const mbps = (whole.slice(0, -3).replace(/^0+(?=.)/, '') + '.' + whole.slice(-3) + (found[2] ?? ''))
+		.replace(/\.?0+$/, '');
+
+	return _('= %s Mbit/s').format(mbps);
+}
+
+/* The router's devices an interface field offers: real ones, sorted, without lo and aliases. */
+function deviceNames(devices) {
+	const names = (devices ?? [])
+		.filter((device) => device.getType() != 'alias')
+		.map((device) => device.getName())
+		.filter((name) => name && name != 'lo');
+
+	return [ ...new Set(names) ].sort();
+}
+
+/*
+ * The instances. Stock LuCI renders the new-instance name box and its button
+ * below the open tab; a placeholder and a button title say what they are for.
+ */
+const InstancesSection = form.TypedSection.extend({
+	renderSectionAdd(extra_class) {
+		const node = this.super('renderSectionAdd', [ extra_class ]);
+		const name = node.querySelector ? node.querySelector('.cbi-section-create-name') : null;
+
+		if (name)
+			name.placeholder = _('New instance name, e.g. wan2');
+		return node;
+	},
+
+	/* Stock handleAdd, with the starter reflectors set before the save, so a new instance can be saved as it is. */
+	handleAdd(ev, name) {
+		const config = this.uciconfig ?? this.map.config;
+		const section_id = this.map.data.add(config, this.sectiontype, name);
+
+		this.map.data.set(config, section_id, 'reflectors', starterReflectors.slice());
+		return this.map.save(null, true);
+	}
+});
+
+/*
+ * An interface field: the router's devices to pick from (any name can still be
+ * typed), and, while empty, the interface the daemon will use for this instance.
+ */
+const InterfaceValue = form.Value.extend({
+	renderWidget(section_id, option_index, cfgvalue) {
+		const used = derivedInterface(this.option, (name) => String(uci.get('cake-adapt', section_id, name) ?? ''));
+		/* The option is shared by every instance: its placeholder is this one's only while rendering. */
+		const shared = this.placeholder;
+
+		this.placeholder = used == '' ? null : (this.option == 'ping_interface' ?
+			_('%s (upload interface)') : _('%s (from Interface)')).format(used);
+		try {
+			return this.super('renderWidget', [ section_id, option_index, cfgvalue ]);
+		}
+		finally {
+			this.placeholder = shared;
+		}
+	}
+});
+
+/* A kbit/s field with its value (or, while empty, its default) in Mbit/s below it, kept current while typing. */
+const RateValue = form.Value.extend({
+	renderWidget(section_id, option_index, cfgvalue) {
+		return E('div', { 'class': 'cake-adapt-rate' }, [
+			this.super('renderWidget', [ section_id, option_index, cfgvalue ]),
+			E('div', { 'class': 'cbi-value-description', 'data-rate-hint': '' }, rateHint(cfgvalue || this.placeholder))
+		]);
+	}
+});
+
+/*
  * The Advanced tab of an instance: a NamedSection on that same UCI section,
  * nested in a SectionValue so it can have tabs of its own. Stock NamedSection
  * is bound to one fixed section and load()/parse() walk cfgsections(), so
@@ -448,18 +601,21 @@ function rootOnlyLeftovers(sections) {
 return view.extend({
 	/* Exposed for the unit tests in the cake-adapt repository (tests/luci_config.js). */
 	instanceErrors, reflectorError, reflectorTooLong, latencyChecked, defaults, scales, parseFeatures,
-	parseDefaults, rootOnlyLeftovers,
+	parseDefaults, rootOnlyLeftovers, derivedInterface, rateHint, deviceNames, pingerLabels, echoPinger,
+	syncEchoBoxes, starterReflectors,
 
 	load() {
 		return Promise.all([
 			uci.load('cake-adapt'),
 			L.resolveDefault(fs.read(FEATURES_FILE), ''),
-			L.resolveDefault(fs.exec_direct(DAEMON, [ '-D' ]), '')
+			L.resolveDefault(fs.exec_direct(DAEMON, [ '-D' ]), ''),
+			L.resolveDefault(network.getDevices(), [])
 		]);
 	},
 
 	render(data) {
 		const features = parseFeatures(data[1]);
+		const devices = deviceNames(data[3]);
 
 		Object.assign(defaults, parseDefaults(data[2]));
 		/*
@@ -477,9 +633,10 @@ return view.extend({
 
 		const m = new form.Map('cake-adapt', _('CAKE Adapt'), description);
 
-		const s = m.section(form.TypedSection, 'cake_adapt', _('Instances'));
+		const s = m.section(InstancesSection, 'cake_adapt', _('Instances'));
 		s.addremove = true;
 		s.anonymous = false;
+		s.addbtntitle = _('Add instance');
 
 		s.tab('general', _('General'));
 		s.tab('rates', _('Shaper rates'));
@@ -491,28 +648,45 @@ return view.extend({
 		/* General */
 		o = s.taboption('general', form.Flag, 'enabled', _('Enabled'));
 		o.rmempty = false;
-		o = s.taboption('general', form.Value, 'interface', _('Interface'),
+		o = s.taboption('general', InterfaceValue, 'interface', _('Interface'),
 			_('Upload CAKE interface; download uses ifb4&lt;interface&gt;.'));
-		o = s.taboption('general', form.Value, 'ul_if', _('Upload interface'),
+		o = s.taboption('general', InterfaceValue, 'ul_if', _('Upload interface'),
 			_('With Download interface, overrides Interface for other layouts.'));
-		o = s.taboption('general', form.Value, 'dl_if', _('Download interface'));
-		o = s.taboption('general', form.Value, 'ping_interface', _('Probe interface'),
+		o = s.taboption('general', InterfaceValue, 'dl_if', _('Download interface'));
+		o = s.taboption('general', InterfaceValue, 'ping_interface', _('Probe interface'),
 			_('Interface the pings leave through; empty uses the upload interface. Set it when that interface has no route of its own, such as a shaper device in front of pppoe-wan.'));
+		/* The router's devices to pick from; a name typed in is kept as it is. */
+		for (const name of interfaceOptions)
+			for (const device of devices)
+				s.children.find((option) => option.option == name).value(device);
 		o = s.taboption('general', form.Flag, 'adjust_dl_shaper_rate', _('Adjust download'),
 			_('Off only observes; on adjusts the download CAKE.'));
-		o = s.taboption('general', form.Flag, 'adjust_ul_shaper_rate', _('Adjust upload'));
+		o = s.taboption('general', form.Flag, 'adjust_ul_shaper_rate', _('Adjust upload'),
+			_('Off only observes; on adjusts the upload CAKE.'));
 
 		/* Shaper rates */
-		o = s.taboption('rates', form.Value, 'min_dl_shaper_rate_kbps', _('Download minimum (kbit/s)'));
-		o = s.taboption('rates', form.Value, 'base_dl_shaper_rate_kbps', _('Download base (kbit/s)'));
-		o = s.taboption('rates', form.Value, 'max_dl_shaper_rate_kbps', _('Download maximum (kbit/s)'));
-		o = s.taboption('rates', form.Value, 'min_ul_shaper_rate_kbps', _('Upload minimum (kbit/s)'));
-		o = s.taboption('rates', form.Value, 'base_ul_shaper_rate_kbps', _('Upload base (kbit/s)'));
-		o = s.taboption('rates', form.Value, 'max_ul_shaper_rate_kbps', _('Upload maximum (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'min_dl_shaper_rate_kbps', _('Download minimum (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'base_dl_shaper_rate_kbps', _('Download base (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'max_dl_shaper_rate_kbps', _('Download maximum (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'min_ul_shaper_rate_kbps', _('Upload minimum (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'base_ul_shaper_rate_kbps', _('Upload base (kbit/s)'));
+		o = s.taboption('rates', RateValue, 'max_ul_shaper_rate_kbps', _('Upload maximum (kbit/s)'));
 
 		/* Reflectors */
 		o = s.taboption('reflectors', form.DynamicList, 'reflectors', _('Reflectors'),
 			_('Hosts to ping; a few are active at a time.'));
+		/* Puts the starter list in the field; nothing is saved until Save. */
+		o = s.taboption('reflectors', form.Button, '_default_reflectors', ' ',
+			_('Replaces the list above with %s.').format(starterReflectors.join(', ')));
+		o.inputtitle = _('Use the default reflectors');
+		o.inputstyle = 'reset';
+		o.write = o.remove = function() {};
+		o.onclick = function(ev, section_id) {
+			const list = this.section.getUIElement(section_id, 'reflectors');
+
+			list.setValue(starterReflectors.slice());
+			list.node.dispatchEvent(new CustomEvent('cbi-dynlist-change', { bubbles: true }));
+		};
 
 		/*
 		 * Advanced holds its options in tabs of their own: a section on the
@@ -539,13 +713,16 @@ return view.extend({
 		o.default = o.enabled;
 		o.rmempty = false;
 		o = a.taboption('pinger', form.ListValue, 'pinger_method', _('Pinger method'),
-			_('native (default) or native-ts (IPv4 only): ICMP probes sent by cake-adapt itself, to numeric addresses. fping, fping-ts and irtt are fallbacks that need their package installed; their extra arguments and command prefix, a shell configuration file and the log directory are set only by root, in /etc/cake-adapt/exec. native refuses an instance whose extra arguments or prefix root has set there.'));
+			_('native and native-ts ping numeric addresses only. Extra arguments, a command prefix, a shell configuration file and the log directory are set only by root, in /etc/cake-adapt/exec; native refuses an instance where they are set.'));
 		/* Empty keeps the option unset: the daemon's default, which -D names. */
 		o.value('', defaults.pinger_method ? _('Default (%s)').format(defaults.pinger_method) : _('Default'));
 		for (const method of pingerMethods)
-			o.value(method, method);
+			o.value(method, pingerLabels[method]);
 		o = a.taboption('pinger', form.Value, 'irtt_session_duration_m', _('IRTT session length (min)'),
-			_('Length of each IRTT session (irtt only).'));
+			_('Length of each IRTT session.'));
+		/* Shown for irtt only; a value saved meanwhile is kept. */
+		o.depends('pinger_method', 'irtt');
+		o.retain = true;
 
 		/* Advanced: Output and logging */
 		if (features.mqtt || mqttStored) {
@@ -623,6 +800,20 @@ return view.extend({
 			_('Write the daemon memory use every 10 s.'));
 
 		/* Advanced: TCP measurement (eBPF) */
+		/*
+		 * TCP delay attribution and the timestamp request need an echo pinger:
+		 * for the others a banner shows above them and they are greyed out and
+		 * unticked (syncEchoBoxes, after render), as the daemon would refuse
+		 * them (validate.c validate_pinger).
+		 */
+		const echoMethods = [ ...echoPingers, ...(echoPinger('') ? [ '' ] : []) ];
+		o = a.taboption('tcp', form.DummyValue, '_tcp_needs_echo', ' ');
+		o.rawhtml = true;
+		o.default = '<div class="alert-message warning">' +
+			_('TCP delay attribution and the TCP timestamp request work only with an echo pinger (native or fping). The selected pinger method measures each direction by itself, so they are off.') +
+			'</div>';
+		for (const method of [ '', ...pingerMethods ].filter((method) => !echoMethods.includes(method)))
+			o.depends('pinger_method', method);
 		o = a.taboption('tcp', form.Flag, 'tcp_delay_attribution', _('TCP delay attribution'),
 			_('With an echo pinger (native or fping), split the round-trip delay between directions by queue delays measured from TCP timestamps.'));
 		o = a.taboption('tcp', form.Value, 'ul_congest_ack_share', _('Upload ACK share'),
@@ -635,7 +826,7 @@ return view.extend({
 			_('Stop pinging when the line is idle.'));
 		o.default = o.enabled;
 		o.rmempty = false;
-		o = a.taboption('idle', form.Value, 'connection_active_thr_kbps', _('Active threshold (kbit/s)'),
+		o = a.taboption('idle', RateValue, 'connection_active_thr_kbps', _('Active threshold (kbit/s)'),
 			_('Traffic above this rate counts as active; with sleep it must not exceed either minimum rate.'));
 		o = a.taboption('idle', form.Value, 'sustained_idle_sleep_thr_s', _('Idle time before sleep (s)'),
 			_('Idle time before sleeping.'));
@@ -643,7 +834,7 @@ return view.extend({
 			_('Set both rates to their minimum on sleep or a global ping timeout.'));
 		o = a.taboption('idle', form.Value, 'stall_detection_thr', _('Stall detection count'),
 			_('Consecutive missed replies, with low traffic, that mean a stalled connection.'));
-		o = a.taboption('idle', form.Value, 'connection_stall_thr_kbps', _('Stall threshold (kbit/s)'),
+		o = a.taboption('idle', RateValue, 'connection_stall_thr_kbps', _('Stall threshold (kbit/s)'),
 			_('Traffic below this rate allows a stall.'));
 		o = a.taboption('idle', form.Value, 'global_ping_response_timeout_s', _('Global ping timeout (s)'),
 			_('No reply from any reflector for this long restarts the pingers.'));
@@ -739,6 +930,10 @@ return view.extend({
 			/* Options without a field are checked as stored, as the daemon will read them. */
 			for (const name of [ 'latency_target', ...hidden ])
 				values[name] = uci.get('cake-adapt', section_id, name);
+			/* Unticked and greyed out for a pinger without echo delays, they save as off. */
+			if (!echoPinger(values.pinger_method))
+				for (const name of echoOptions)
+					delete values[name];
 			const errors = instanceErrors((name) => values[name], features);
 
 			cache[section_id] = errors;
@@ -772,14 +967,33 @@ return view.extend({
 		 * validates every field and each option's parse() rejects an invalid one.
 		 */
 		return m.render().then((node) => {
+			const remembered = {};
+			const echoBoxes = (section_id) => Object.fromEntries(echoOptions.map((name) => {
+				const holder = node.querySelector(`[id="${a.children.find((o) => o.option == name).cbid(section_id)}"]`);
+
+				return [ name, holder ? holder.querySelector('input[type="checkbox"]') : null ];
+			}).filter(([ , box ]) => box));
+			const syncEcho = (section_id, method) =>
+				syncEchoBoxes(echoBoxes(section_id), echoPinger(method), remembered, section_id);
+
+			/* As saved first; then as the pinger chosen on screen. */
+			if (node.querySelector)
+				for (const section_id of s.cfgsections())
+					syncEcho(section_id, uci.get('cake-adapt', section_id, 'pinger_method'));
+
 			const recheck = (ev) => {
+				const rate = ev.target.closest('.cake-adapt-rate');
 				const holder = ev.target.closest('[data-section-id]');
 
+				if (rate && 'value' in ev.target)
+					rate.querySelector('[data-rate-hint]').textContent = rateHint(ev.target.value || ev.target.placeholder);
 				if (!holder)
 					return;
 
 				const section_id = holder.getAttribute('data-section-id');
 
+				if (node.querySelector)
+					syncEcho(section_id, valuesOf(section_id).pinger_method);
 				delete cache[section_id];
 				for (const option of options)
 					option.triggerValidation(section_id);
