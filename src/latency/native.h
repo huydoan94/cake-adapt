@@ -42,11 +42,15 @@ struct native_session {
 	uint64_t spacing_us;
 	uint64_t next_send_us;
 	uint64_t timeout_count;
+	/* The probes' DSCP code point, set before each open; 0 leaves them unmarked. */
+	uint8_t dscp;
 	bool timestamp_warned;
 };
 
 bool native_send_failed(const struct native_session *session);
 void native_init(struct native_session *session);
+/* The DSCP the next open marks its probes with; native_close() clears it. */
+void native_set_dscp(struct native_session *session, uint8_t dscp);
 int native_open(
 	struct native_session *session,
 	enum icmp_mode mode,

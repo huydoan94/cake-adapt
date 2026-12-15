@@ -103,7 +103,7 @@ const scales = {
 const IFNAME_SIZE = 16, STRING_SIZE = 512, REFLECTOR_SIZE = 256, MAX_REFLECTORS = 64;
 const textSizes = {
 	interface: IFNAME_SIZE, ul_if: IFNAME_SIZE, dl_if: IFNAME_SIZE, ping_interface: IFNAME_SIZE,
-	pinger_method: STRING_SIZE,
+	pinger_method: STRING_SIZE, ping_dscp: STRING_SIZE,
 	mqtt_host: STRING_SIZE, mqtt_topic: STRING_SIZE, mqtt_username: STRING_SIZE,
 	mqtt_password: STRING_SIZE, mqtt_ca_file: STRING_SIZE
 };
@@ -116,6 +116,9 @@ const pingerLabels = {
 	'native': _('native: built-in ICMP echo'),
 	'native-ts': _('native-ts: built-in ICMP timestamps, IPv4 only')
 };
+/* ping_dscp: the marks the daemon takes, case ignored (pinger.c); empty and CS0 leave the probes unmarked. */
+const pingDscps = [ 'CS0', 'EF', 'CS4', 'AF21' ];
+const nativePingers = [ 'native', 'native-ts' ];
 /* The echo pingers: one shared round-trip delay, which TCP timestamps can attribute (validate.c). */
 const echoPingers = [ 'fping', 'native' ];
 /* The options that need an echo pinger; the TCP tab hides them for the others. */
@@ -349,6 +352,12 @@ function instanceErrors(screen, features) {
 	/* Only an echo pinger (native, fping) reports one shared delay that needs attributing. */
 	if (on('tcp_delay_attribution') && methodKnown && method != 'fping' && method != 'native')
 		fail(_("option 'tcp_delay_attribution' needs pinger_method 'fping' or 'native'"), 'tcp_delay_attribution', 'pinger_method');
+	const dscp = text('ping_dscp').toUpperCase();
+
+	if (dscp != '' && !pingDscps.includes(dscp))
+		fail(_("option 'ping_dscp' must be empty, 'CS0', 'CS4', 'AF21' or 'EF'"), 'ping_dscp');
+	else if (dscp != '' && dscp != 'CS0' && methodKnown && !nativePingers.includes(method))
+		fail(_("option 'ping_dscp' needs pinger_method 'native' or 'native-ts'"), 'ping_dscp', 'pinger_method');
 	if (method == 'native' || method == 'native-ts') {
 		for (const target of reflectors) {
 			if (!validation.parseIPv4(target) && !validation.parseIPv6(target))
@@ -724,6 +733,15 @@ return view.extend({
 		o.value('', defaults.pinger_method ? _('Default (%s)').format(defaults.pinger_method) : _('Default'));
 		for (const method of pingerMethods)
 			o.value(method, pingerLabels[method]);
+		o = a.taboption('pinger', form.ListValue, 'ping_dscp', _('Probe DSCP mark'),
+			_('Not every ISP honours this, and some drop marked pings: if pings start to fail, set it back to the default.'));
+		o.value('', _('Default: CS0, no mark'));
+		o.value('EF', _('EF: expedited forwarding'));
+		o.value('CS4', _('CS4: real-time interactive'));
+		o.value('AF21', _('AF21: low-latency data'));
+		/* The daemon's own probes only; hidden for the others, and dropped on save. */
+		for (const method of [ ...nativePingers, ...(nativePingers.includes(defaults.pinger_method) ? [ '' ] : []) ])
+			o.depends('pinger_method', method);
 		o = a.taboption('pinger', form.Value, 'irtt_session_duration_m', _('IRTT session length (min)'),
 			_('Length of each IRTT session.'));
 		/* Shown for irtt only; a value saved meanwhile is kept. */

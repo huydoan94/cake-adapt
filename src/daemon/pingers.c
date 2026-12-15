@@ -343,9 +343,13 @@ void pingers_prepare(struct daemon *daemon, uint64_t start_us)
 {
 	struct daemon_pingers *pingers = &daemon->pingers;
 	const struct config *config = daemon->config;
+	uint8_t dscp;
+	/* Validated before start: the name is known. */
+	bool known_dscp = pinger_dscp_parse(config->ping_dscp, &dscp);
 	const struct latency_settings settings = {
 		.method = daemon->pinger_method,
 		.interface = config->ping_interface,
+		.dscp = known_dscp ? dscp : PING_DSCP_CS0,
 		.extra_arguments = config->ping_extra_args,
 		.prefix = config->ping_prefix_string,
 		.reflector_ping_interval_us = config->reflector_ping_interval_us,
@@ -353,6 +357,8 @@ void pingers_prepare(struct daemon *daemon, uint64_t start_us)
 		.slot_origin_us = start_us,
 	};
 
+	if (settings.dscp != PING_DSCP_CS0)
+		log_message(LOG_LEVEL_INFO, "native probes marked DSCP %s", config->ping_dscp);
 	pingers->last_response_us = start_us;
 	pingers->last_restart_us = start_us;
 	pingers->failure_timer = (struct uloop_timeout){ .cb = handle_latency_failure };

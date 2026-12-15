@@ -90,6 +90,7 @@ int latency_open(
 		settings->interface != NULL ? settings->interface : ""
 	);
 	if (pinger_is_native(settings->method)) {
+		native_set_dscp(&latency->native, settings->dscp);
 		if (native_open(
 			    &latency->native,
 			    pinger_icmp_mode(settings->method),

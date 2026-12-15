@@ -208,6 +208,38 @@ static struct config valid_config(void)
 				.connection_active_threshold_bps = 2000000U };
 }
 
+/* ping_dscp: four names or empty, case ignored; a mark needs the native probes. */
+static void test_ping_dscp(void)
+{
+	struct config config = valid_config();
+	char error[256] = "";
+	uint8_t dscp = 1U;
+
+	(void)snprintf(config.reflectors[0], sizeof(config.reflectors[0]), "1.1.1.1");
+	(void)snprintf(config.pinger_method, sizeof(config.pinger_method), "native");
+	assert(pinger_dscp_parse("", &dscp) && dscp == PING_DSCP_CS0);
+	assert(pinger_dscp_parse("CS0", &dscp) && dscp == PING_DSCP_CS0);
+	assert(pinger_dscp_parse("EF", &dscp) && dscp == PING_DSCP_EF);
+	assert(pinger_dscp_parse("cs4", &dscp) && dscp == PING_DSCP_CS4);
+	assert(pinger_dscp_parse("AF21", &dscp) && dscp == PING_DSCP_AF21);
+	assert(!pinger_dscp_parse("AF41", &dscp));
+	assert(!pinger_dscp_parse("46", &dscp));
+	(void)snprintf(config.ping_dscp, sizeof(config.ping_dscp), "EF");
+	assert(validate_latency_config(&config, error, sizeof(error)) == 0);
+	(void)snprintf(config.pinger_method, sizeof(config.pinger_method), "native-ts");
+	assert(validate_latency_config(&config, error, sizeof(error)) == 0);
+	(void)snprintf(config.pinger_method, sizeof(config.pinger_method), "fping");
+	assert(validate_latency_config(&config, error, sizeof(error)) != 0);
+	assert(strcmp(error, "option 'ping_dscp' needs pinger_method 'native' or 'native-ts'") ==
+	       0);
+	(void)snprintf(config.ping_dscp, sizeof(config.ping_dscp), "CS0");
+	assert(validate_latency_config(&config, error, sizeof(error)) == 0);
+	(void)snprintf(config.ping_dscp, sizeof(config.ping_dscp), "BE");
+	assert(validate_latency_config(&config, error, sizeof(error)) != 0);
+	assert(strcmp(error, "option 'ping_dscp' must be empty, 'CS0', 'CS4', 'AF21' or 'EF'") ==
+	       0);
+}
+
 static void test_supported_pinger_methods(void)
 {
 	struct config config = valid_config();
@@ -681,6 +713,7 @@ int main(void)
 	test_supported_option_names();
 	test_interface_resolution();
 	test_irtt_ping_interface();
+	test_ping_dscp();
 	test_reflector_list_validation();
 	test_new_timer_and_limit_validation();
 	(void)puts("configuration validation tests passed");

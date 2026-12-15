@@ -2,6 +2,7 @@
 
 #include "latency/icmp.h"
 #include "constants/icmp.h"
+#include "constants/latency.h"
 #include "common/arith.h"
 
 #include <assert.h>
@@ -315,8 +316,34 @@ static void test_send_path(void)
 	       queued_count == 16U - ICMP_ERROR_QUEUE_BATCH);
 }
 
+/* The mark lands in the TOS / traffic class byte above the ECN bits; UDP sockets take the same options. */
+static void test_dscp(void)
+{
+	char error[128] = "";
+	int value = -1;
+	socklen_t size = sizeof(value);
+	struct icmp_socket ipv4 = { .fd = socket(AF_INET, SOCK_DGRAM, 0), .family = AF_INET };
+	struct icmp_socket ipv6 = { .fd = socket(AF_INET6, SOCK_DGRAM, 0), .family = AF_INET6 };
+
+	assert(ipv4.fd >= 0);
+	assert(icmp_set_dscp(&ipv4, PING_DSCP_EF, error, sizeof(error)) == 0);
+	assert(getsockopt(ipv4.fd, IPPROTO_IP, IP_TOS, &value, &size) == 0 && value == 0xb8);
+	icmp_close(&ipv4);
+	if (ipv6.fd >= 0) {
+		assert(icmp_set_dscp(&ipv6, PING_DSCP_AF21, error, sizeof(error)) == 0);
+		size = sizeof(value);
+		assert(getsockopt(ipv6.fd, IPPROTO_IPV6, IPV6_TCLASS, &value, &size) == 0 &&
+		       value == 0x48);
+		icmp_close(&ipv6);
+	}
+	ipv4 = (struct icmp_socket){ .fd = -1, .family = AF_INET };
+	assert(icmp_set_dscp(&ipv4, PING_DSCP_CS4, error, sizeof(error)) == -1);
+	assert(strstr(error, "could not set the ICMP socket's DSCP") != NULL);
+}
+
 int main(void)
 {
+	test_dscp();
 	test_wire();
 	test_addresses();
 	test_timestamps();

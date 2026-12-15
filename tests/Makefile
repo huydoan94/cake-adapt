@@ -194,7 +194,7 @@ $(BINARIES): $(BINARY_DIR)/%: $$(addprefix $(OBJECT_DIR)/,$$($$*_OBJECTS))
 $(BINARY_DIR)/test_controller: TEST_LDFLAGS := -Wl,--wrap=calloc
 $(BINARY_DIR)/test_latency: TEST_LDFLAGS := -Wl,--wrap=access
 $(BINARY_DIR)/test_icmp: TEST_LDFLAGS := -Wl,--wrap=sendto,--wrap=recvmsg,--wrap=read_clock_us
-$(BINARY_DIR)/test_native: TEST_LDFLAGS := -Wl,--wrap=icmp_open,--wrap=icmp_close,--wrap=icmp_send
+$(BINARY_DIR)/test_native: TEST_LDFLAGS := -Wl,--wrap=icmp_open,--wrap=icmp_close,--wrap=icmp_send,--wrap=icmp_set_dscp
 
 $(BINARY_DIR)/icmp_driver: latency/icmp_driver.c $(SOURCE_DIR)/latency/icmp.c $(SOURCE_DIR)/latency/native.c $(COMMON_SOURCES) $(SOURCE_DIR)/common/error.c
 	@mkdir -p $(@D)

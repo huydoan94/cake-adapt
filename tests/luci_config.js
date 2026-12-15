@@ -348,6 +348,13 @@ ok({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', pin
 fails({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', ping_interface: 'pppoe-wan' }, 'ping_interface', "does not apply to pinger_method 'irtt'");
 ok({ pinger_method: 'fping', interface: 'eth0', ping_interface: 'pppoe-wan' });
 ok({ pinger_method: 'fping', irtt_session_duration_m: '0' });
+/* ping_dscp: four marks or none, case ignored; a mark needs the native probes (validate.c). */
+ok({ pinger_method: 'native', ping_dscp: 'EF' });
+ok({ ping_dscp: 'af21' });
+ok({ pinger_method: 'native-ts', ping_dscp: 'CS4' });
+ok({ pinger_method: 'fping', ping_dscp: 'CS0' });
+fails({ pinger_method: 'fping', ping_dscp: 'EF' }, 'ping_dscp', "needs pinger_method 'native' or 'native-ts'");
+fails({ pinger_method: 'native', ping_dscp: 'AF41' }, 'ping_dscp', "must be empty, 'CS0', 'CS4', 'AF21' or 'EF'");
 fails({ reflectors: [] }, 'reflectors', 'at least one reflector is required');
 fails({ reflectors: undefined }, 'reflectors', 'at least one reflector is required');
 fails({ no_pingers: '7' }, 'no_pingers', 'between 1 and the reflector count');
@@ -487,6 +494,12 @@ assert.ok(view.pingerLabels['native-ts'].includes('IPv4 only'));
 /* The IRTT session length shows for irtt only, and keeps a saved value while hidden. */
 assert.deepStrictEqual(option('irtt_session_duration_m').dependencies, [ 'pinger_method', 'irtt' ]);
 assert.strictEqual(option('irtt_session_duration_m').retain, true);
+/* The DSCP mark shows for the native probes only (native is the default, so empty too), with the ISP warning; dropped when hidden. */
+assert.deepStrictEqual(option('ping_dscp').alternatives,
+	[ [ 'pinger_method', 'native' ], [ 'pinger_method', 'native-ts' ], [ 'pinger_method', '' ] ]);
+assert.deepStrictEqual(option('ping_dscp').choices.map(([ key ]) => key), [ '', 'EF', 'CS4', 'AF21' ]);
+assert.ok(option('ping_dscp').description.includes('set it back to the default'));
+assert.ok(!option('ping_dscp').retain);
 /* Only an echo pinger (native, fping; empty is the daemon's default, native) has a delay to attribute. */
 for (const [ method, echo ] of [ [ '', true ], [ 'native', true ], [ 'fping', true ], [ 'native-ts', false ], [ 'fping-ts', false ], [ 'irtt', false ] ])
 	assert.strictEqual(view.echoPinger(method), echo, `echo pinger: ${method}`);

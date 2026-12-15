@@ -35,6 +35,7 @@ Sections: [Basic](#basic) · [Shaper rates](#shaper-rates) ·
 | `ul_if` | string | *(none)* | Upload interface, overriding `interface`; set with `dl_if`. |
 | `dl_if` | string | *(none)* | Download interface, overriding `interface`; set with `ul_if`. |
 | `ping_interface` | string | *(upload interface)* | Interface the pings leave through (notes below). Not in cake-autorate. |
+| `ping_dscp` | string | *(none)* | DSCP mark on the native probes: `EF`, `CS4`, `AF21`, or empty/`CS0` for none (notes below). Not in cake-autorate. |
 | `adjust_dl_shaper_rate` | boolean | `0` | Adjust the download rate; `0` only observes. cake-autorate: `1`. |
 | `adjust_ul_shaper_rate` | boolean | `0` | Adjust the upload rate; `0` only observes. cake-autorate: `1`. |
 
@@ -57,6 +58,12 @@ Sections: [Basic](#basic) · [Shaper rates](#shaper-rates) ·
 - Set it when the upload interface has no route of its own (a shaper device in front of `pppoe-wan`): probes bound there are all lost.
 - No reply before the global ping timeout → a warning names this option.
 - The interface coming back (a PPPoE reconnect) reopens the pingers at once.
+
+`ping_dscp`:
+
+- Marks the IPv4 TOS / IPv6 traffic class of `native` and `native-ts` probes; other pingers refuse a mark. Case is ignored.
+- Your own CAKE already keeps the probes out of its queues' way; the mark only asks the ISP's network to do the same. A measurement aid, not a controller change: off, nothing differs from cake-autorate.
+- Not every ISP honours it, and some drop or re-mark marked pings: if replies stop, set it back to empty.
 
 CAKE qdiscs:
 

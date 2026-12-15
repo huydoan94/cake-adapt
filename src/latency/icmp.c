@@ -6,6 +6,7 @@
 #include "common/clock.h"
 #include "common/convert.h"
 #include "constants/icmp.h"
+#include "constants/latency.h"
 #include "constants/units.h"
 
 #include <arpa/inet.h>
@@ -422,6 +423,35 @@ failed:
 	(void)error_set(error, error_size, "could not configure ICMP socket: %s", strerror(errno));
 	icmp_close(channel);
 	return -1;
+}
+
+int icmp_set_dscp(struct icmp_socket *channel, uint8_t dscp, char *error, size_t error_size)
+{
+	/* The low two bits are ECN, left clear. */
+	int traffic_class = (int)((unsigned int)dscp << PING_DSCP_SHIFT);
+	int set = channel->family == AF_INET ? setsockopt(
+						       channel->fd,
+						       IPPROTO_IP,
+						       IP_TOS,
+						       &traffic_class,
+						       sizeof(traffic_class)
+					       ) :
+					       setsockopt(
+						       channel->fd,
+						       IPPROTO_IPV6,
+						       IPV6_TCLASS,
+						       &traffic_class,
+						       sizeof(traffic_class)
+					       );
+
+	if (set != 0)
+		return error_set(
+			error,
+			error_size,
+			"could not set the ICMP socket's DSCP: %s",
+			strerror(errno)
+		);
+	return 0;
 }
 
 void icmp_close(struct icmp_socket *channel)

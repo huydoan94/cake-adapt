@@ -46,6 +46,11 @@ bool native_send_failed(const struct native_session *session)
 	return false;
 }
 
+void native_set_dscp(struct native_session *session, uint8_t dscp)
+{
+	session->dscp = dscp;
+}
+
 void native_close(struct native_session *session)
 {
 	for (size_t index = 0U; index < ARRAY_SIZE(session->channels); index++)
@@ -133,6 +138,9 @@ int native_open(
 			    error,
 			    error_size
 		    ) != 0)
+			goto failed;
+		if (session->dscp != PING_DSCP_CS0 &&
+		    icmp_set_dscp(channel_socket, session->dscp, error, error_size) != 0)
 			goto failed;
 	}
 	session->target_count = target_count;

@@ -7,6 +7,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 struct child_ops;
 
@@ -33,6 +34,12 @@ const char *pinger_executable(enum pinger_method method);
 bool pinger_shared_delay(enum pinger_method method);
 /* ICMP timestamp methods, IPv4 only. */
 bool pinger_uses_timestamps(enum pinger_method method);
+
+/*
+ * A ping_dscp name, case ignored, as its code point: empty and CS0 are 0 (no
+ * mark). False for any other name.
+ */
+bool pinger_dscp_parse(const char *name, uint8_t *dscp);
 
 /* Like cake-autorate, refuse to start when the selected pinger cannot run. */
 int pinger_check(enum pinger_method method, char *error, size_t error_size);

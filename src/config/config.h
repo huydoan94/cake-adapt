@@ -53,6 +53,8 @@ struct config {
 	char dl_if[IF_NAMESIZE];
 	/* The pingers' interface; empty in UCI means the upload interface. */
 	char ping_interface[IF_NAMESIZE];
+	/* The probes' DSCP name; empty leaves them unmarked, as CS0. */
+	char ping_dscp[CONFIG_STRING_SIZE];
 	char config_file[CONFIG_STRING_SIZE];
 	char log_file_path_override[CONFIG_STRING_SIZE];
 	char pinger_method[CONFIG_STRING_SIZE];

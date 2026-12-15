@@ -20,6 +20,7 @@ int __wrap_icmp_open(
 	size_t error_size
 );
 void __wrap_icmp_close(struct icmp_socket *channel);
+int __wrap_icmp_set_dscp(struct icmp_socket *channel, uint8_t dscp, char *error, size_t error_size);
 int __wrap_icmp_send(
 	const struct icmp_socket *channel,
 	const struct icmp_address *address,
@@ -40,6 +41,9 @@ static bool fail_open;
 static bool fail_send;
 static uint64_t send_delay_us;
 static uint32_t sent_originate_ms;
+static unsigned int dscp_sets;
+static uint8_t marked_dscp;
+static bool fail_dscp;
 
 int __wrap_icmp_open(
 	struct icmp_socket *channel,
@@ -59,6 +63,18 @@ int __wrap_icmp_open(
 		return -1;
 	*channel = (struct icmp_socket){ .fd = 99, .family = family, .identifier = identifier };
 	opens++;
+	return 0;
+}
+
+int __wrap_icmp_set_dscp(struct icmp_socket *channel, uint8_t dscp, char *error, size_t error_size)
+{
+	assert(channel->fd >= 0);
+	if (fail_dscp) {
+		(void)snprintf(error, error_size, "dscp refused");
+		return -1;
+	}
+	marked_dscp = dscp;
+	dscp_sets++;
 	return 0;
 }
 
@@ -479,8 +495,51 @@ static void test_failure_cleanup(void)
 	assert(opens == closes);
 }
 
+/* An unmarked session sets no DSCP; a marked one sets it on each socket it opens, and a refusal fails the open. */
+static void test_dscp(void)
+{
+	struct native_session session;
+	const char *targets[] = { "192.0.2.1", "2001:db8::1" };
+	char error[256] = "";
+
+	open_session(&session, ICMP_MODE_ECHO, SECOND);
+	assert(dscp_sets == 0U);
+	native_close(&session);
+	native_set_dscp(&session, PING_DSCP_EF);
+	assert(native_open(
+		       &session,
+		       ICMP_MODE_ECHO,
+		       "lo",
+		       targets,
+		       2U,
+		       SECOND,
+		       SECOND,
+		       error,
+		       sizeof(error)
+	       ) == 0);
+	assert(dscp_sets == 2U && marked_dscp == PING_DSCP_EF);
+	native_close(&session);
+	assert(session.dscp == PING_DSCP_CS0);
+	native_set_dscp(&session, PING_DSCP_CS4);
+	fail_dscp = true;
+	assert(native_open(
+		       &session,
+		       ICMP_MODE_ECHO,
+		       "lo",
+		       targets,
+		       2U,
+		       SECOND,
+		       SECOND,
+		       error,
+		       sizeof(error)
+	       ) == -1);
+	assert(strcmp(error, "dscp refused") == 0 && session.requests == NULL);
+	fail_dscp = false;
+}
+
 int main(void)
 {
+	test_dscp();
 	test_schedule();
 	test_late_callbacks();
 	test_send_timestamp();

@@ -34,6 +34,8 @@ struct latency_settings {
 	const char *interface;
 	const char *extra_arguments;
 	const char *prefix;
+	/* The native probes' DSCP code point; 0 leaves them unmarked. */
+	uint8_t dscp;
 	uint64_t reflector_ping_interval_us;
 	uint64_t irtt_session_duration_us;
 	/* IRTT sessions start aligned to ping slots counted from here. */

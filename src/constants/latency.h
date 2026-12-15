@@ -13,6 +13,20 @@
 #define PINGER_NAME_NATIVE "native"
 #define PINGER_NAME_NATIVE_TS "native-ts"
 
+/*
+ * ping_dscp: the DiffServ code points the probes may carry (RFC 2474, 4594),
+ * and the shift that puts one in the IP TOS / IPv6 traffic class byte.
+ */
+#define PING_DSCP_NAME_CS0 "CS0"
+#define PING_DSCP_NAME_CS4 "CS4"
+#define PING_DSCP_NAME_AF21 "AF21"
+#define PING_DSCP_NAME_EF "EF"
+#define PING_DSCP_CS0 0U
+#define PING_DSCP_CS4 32U
+#define PING_DSCP_AF21 18U
+#define PING_DSCP_EF 46U
+#define PING_DSCP_SHIFT 2U
+
 /* Timing. */
 /* Each reply is awaited this long, as cake-autorate runs fping. */
 #define LATENCY_RESPONSE_TIMEOUT_US (10U * SECOND)

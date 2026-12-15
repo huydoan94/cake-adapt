@@ -3,12 +3,14 @@
 #include "common/error.h"
 #include "latency/latency.h"
 #include "constants/cake.h"
+#include "constants/latency.h"
 #include "constants/mqtt.h"
 #include "constants/program.h"
 #include "constants/states.h"
 #include "constants/units.h"
 
 #include <limits.h>
+#include <stdint.h>
 #include <string.h>
 
 /* A uloop interval: a positive whole number of milliseconds that fits its unsigned argument. */
@@ -100,6 +102,7 @@ static int validate_reflectors(const struct config *config, char *error, size_t 
 static int validate_pinger(const struct config *config, char *error, size_t error_size)
 {
 	enum pinger_method method = pinger_method_parse(config->pinger_method);
+	uint8_t dscp;
 
 	if (method == PINGER_METHOD_UNKNOWN) {
 		return error_set(
@@ -108,6 +111,18 @@ static int validate_pinger(const struct config *config, char *error, size_t erro
 			"option 'pinger_method' must be 'fping', 'fping-ts', 'irtt', 'native' or 'native-ts'"
 		);
 	}
+	if (!pinger_dscp_parse(config->ping_dscp, &dscp))
+		return error_set(
+			error,
+			error_size,
+			"option 'ping_dscp' must be empty, 'CS0', 'CS4', 'AF21' or 'EF'"
+		);
+	if (dscp != PING_DSCP_CS0 && !pinger_is_native(method))
+		return error_set(
+			error,
+			error_size,
+			"option 'ping_dscp' needs pinger_method 'native' or 'native-ts'"
+		);
 	if (method == PINGER_METHOD_IRTT && config->irtt_session_duration_us == 0U) {
 		return error_set(
 			error,

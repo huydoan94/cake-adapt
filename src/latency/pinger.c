@@ -8,6 +8,7 @@
 
 #include <errno.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 /* Every pinger_method: what it runs and how it measures. */
@@ -41,6 +42,30 @@ static const struct {
 	},
 	[PINGER_METHOD_IRTT] = { .name = PINGER_NAME_IRTT, .executable = IRTT_PATH, .ops = &irtt_ops },
 };
+
+/* The code points ping_dscp offers: a mark for real-time or interactive traffic, or none. */
+static const struct {
+	const char *name;
+	uint8_t dscp;
+} dscp_names[] = {
+	{ PING_DSCP_NAME_CS0, PING_DSCP_CS0 },
+	{ PING_DSCP_NAME_CS4, PING_DSCP_CS4 },
+	{ PING_DSCP_NAME_AF21, PING_DSCP_AF21 },
+	{ PING_DSCP_NAME_EF, PING_DSCP_EF },
+};
+
+bool pinger_dscp_parse(const char *name, uint8_t *dscp)
+{
+	*dscp = PING_DSCP_CS0;
+	if (name[0] == '\0')
+		return true;
+	for (size_t index = 0U; index < ARRAY_SIZE(dscp_names); index++)
+		if (strcasecmp(dscp_names[index].name, name) == 0) {
+			*dscp = dscp_names[index].dscp;
+			return true;
+		}
+	return false;
+}
 
 enum pinger_method pinger_method_parse(const char *name)
 {

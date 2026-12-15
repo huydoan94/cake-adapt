@@ -92,6 +92,8 @@ int icmp_open(
 	char *error,
 	size_t error_size
 );
+/* Marks the socket's packets with a DSCP code point (0 leaves them unmarked). */
+int icmp_set_dscp(struct icmp_socket *channel, uint8_t dscp, char *error, size_t error_size);
 void icmp_close(struct icmp_socket *channel);
 int icmp_send(
 	const struct icmp_socket *channel,

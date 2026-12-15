@@ -25,6 +25,7 @@ interface=
 ul_if=
 dl_if=
 ping_interface=
+ping_dscp=
 config_file=
 log_file_path_override=
 pinger_method=native
