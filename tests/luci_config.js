@@ -354,6 +354,13 @@ fails({ pinger_method: 'irtt', irtt_session_duration_m: '0' }, 'irtt_session_dur
 ok({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', ping_interface: 'eth0' });
 fails({ pinger_method: 'irtt', irtt_session_duration_m: '5', interface: 'eth0', ping_interface: 'pppoe-wan' }, 'ping_interface', "does not apply to pinger_method 'irtt'");
 ok({ pinger_method: 'fping', interface: 'eth0', ping_interface: 'pppoe-wan' });
+/* host:port is irtt's only (validate.c validate_pinger); an IPv6 address is no port. */
+ok({ pinger_method: 'irtt', irtt_session_duration_m: '5', reflectors: [ '194.5.147.94:3501', '2001:db8::1' ], no_pingers: '1' });
+fails({ pinger_method: 'fping', reflectors: [ '194.5.147.94:3501' ], no_pingers: '1' }, 'reflectors', "names a port, which only pinger_method 'irtt' takes");
+fails({ pinger_method: 'native-ts', reflectors: [ '194.5.147.94:3501' ], no_pingers: '1' }, 'reflectors', "names a port");
+ok({ pinger_method: 'irtt', irtt_session_duration_m: '5', reflectors: [ '[2401:8360:e:27::1a]:3501' ], no_pingers: '1' });
+fails({ pinger_method: 'native', reflectors: [ '[2401:8360:e:27::1a]:3501' ], no_pingers: '1' }, 'reflectors', 'names a port');
+fails({ pinger_method: 'irtt', irtt_session_duration_m: '5', reflectors: [ '[2401:8360:e:27::1a]' ], no_pingers: '1' }, 'reflectors', 'invalid reflector');
 ok({ pinger_method: 'fping', irtt_session_duration_m: '0' });
 /* ping_dscp: four marks or none, case ignored; a mark needs the native probes (validate.c). */
 ok({ pinger_method: 'native', ping_dscp: 'EF' });

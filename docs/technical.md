@@ -52,7 +52,7 @@ Pinger:
 | `native` (ICMP echo, IPv4/IPv6; default since 0.3.21) | matched fping within run-to-run noise on the testbed, less combined CPU ([gate](../profiling/README.md#2026-10-20-native-icmp-gate), [jittered drops](../profiling/README.md#2026-10-21-native-icmp-jitter)); numeric addresses only |
 | `native-ts` (ICMP timestamps, separate DL/UL delays, IPv4 only) | verified on the emulated testbed, not on internet reflectors |
 | `fping`, `fping-ts` | fallbacks, child processes; fping no longer installed with cake-adapt |
-| `irtt` | **experimental**: passes host tests, never run against a real IRTT server; not for production |
+| `irtt` | **experimental**: ran against 11 public IRTT servers on the test VM (2026-12-15, observation and control, no loss); `host:port` and `[IPv6]:port` reflectors; about 5 MB of memory per session; not yet run under load or for long |
 
 - Timestamp methods track real queues on the testbed ([evidence](../profiling/README.md#2026-10-03-fping-ts-testbed)); internet reflectors' clocks and timestamp support vary.
 - They refuse IPv6 reflectors (ICMP timestamps are IPv4 only); cake-autorate lets fping fail at runtime.

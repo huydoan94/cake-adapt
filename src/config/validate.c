@@ -133,6 +133,15 @@ static int validate_pinger(const struct config *config, char *error, size_t erro
 	/* Loading bounds the reflector list; validation bounds no_pingers by it. */
 	if (validate_reflectors(config, error, error_size) != 0)
 		return -1;
+	for (uint64_t index = 0U; method != PINGER_METHOD_IRTT && index < config->reflector_count;
+	     index++)
+		if (latency_target_has_port(config->reflectors[index]))
+			return error_set(
+				error,
+				error_size,
+				"reflector '%s' names a port, which only pinger_method 'irtt' takes",
+				config->reflectors[index]
+			);
 	if (pinger_uses_timestamps(method)) {
 		uint64_t index;
 

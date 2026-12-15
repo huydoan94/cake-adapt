@@ -145,9 +145,13 @@ const SHAPER_RATE_STEP = 8n;
 const byteLength = (text) => new TextEncoder().encode(text).length;
 
 /* target_is_valid in latency.c: an address or hostname that never starts with '-'. */
+/* latency.c: irtt's "[IPv6]:port" and "host:port", whose port the other pingers refuse. */
+const bracketedPort = /^\[[0-9A-Fa-f:.]+\]:[0-9]+$/;
+const hostPort = /^[^:]+:[0-9]+$/;
+
 function targetValid(target) {
 	return byteLength(target) > 0 && byteLength(target) < REFLECTOR_SIZE &&
-		/^[A-Za-z0-9:][A-Za-z0-9.:_-]*$/.test(target);
+		(bracketedPort.test(target) || /^[A-Za-z0-9:][A-Za-z0-9.:_-]*$/.test(target));
 }
 
 /* config.c parse_scaled_decimal: a non-negative decimal, stored as a whole number of units. */
@@ -342,8 +346,13 @@ function instanceErrors(screen, features) {
 			break;
 		}
 	}
+	/* latency.c latency_target_has_port: host:port and [IPv6]:port are irtt's; a bare IPv6 address has no port. */
+	const ported = reflectors.find((target) => bracketedPort.test(target) || hostPort.test(target));
+
+	if (ported !== undefined && methodKnown && method != 'irtt')
+		fail(_("reflector '%s' names a port, which only pinger_method 'irtt' takes").format(ported), 'reflectors', 'pinger_method');
 	/* ICMP timestamp requests (fping-ts, native-ts) are IPv4 only. */
-	if (method == 'fping-ts' || method == 'native-ts') {
+	else if (method == 'fping-ts' || method == 'native-ts') {
 		const v6 = reflectors.find((target) => target.includes(':'));
 
 		if (v6 !== undefined)

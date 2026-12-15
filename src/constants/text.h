@@ -6,6 +6,8 @@
 #define BLANK_CHARACTERS " \t"
 #define DECIMAL_DIGITS "0123456789"
 #define TARGET_CHARACTERS "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz.:_-"
+/* Inside the brackets of an irtt "[address]:port" target. */
+#define TARGET_IPV6_CHARACTERS "0123456789ABCDEFabcdef:."
 #define EMPTY_STRING ""
 
 /* Room for an error message. */

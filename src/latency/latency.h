@@ -14,6 +14,8 @@
 #include "constants/options.h"
 
 bool latency_target_valid(const char *target);
+/* A host:port or [IPv6]:port target; a bare IPv6 address has several colons and no port. Only irtt takes a port. */
+bool latency_target_has_port(const char *target);
 
 struct latency_child {
 	int output_descriptor;

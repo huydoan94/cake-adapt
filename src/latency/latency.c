@@ -34,14 +34,42 @@ void latency_init(struct latency *latency, const struct latency_settings *settin
 	}
 }
 
+/* ":port" to the end of the text: a colon, then digits only. */
+static bool port_suffix(const char *colon)
+{
+	size_t digits = strspn(colon + 1, DECIMAL_DIGITS);
+
+	return colon[0] == ':' && digits > 0U && colon[1U + digits] == '\0';
+}
+
+/* An IPv6 address with its port, "[2001:db8::1]:2112", as irtt reads it. */
+static bool bracketed_port(const char *target)
+{
+	const char *close = target[0] == '[' ? strchr(target, ']') : NULL;
+	size_t address_length = close != NULL ? (size_t)(close - target) - 1U : 0U;
+
+	return address_length > 0U &&
+	       strspn(target + 1, TARGET_IPV6_CHARACTERS) == address_length &&
+	       port_suffix(close + 1);
+}
+
 bool latency_target_valid(const char *target)
 {
 	size_t length = strlen(target);
 
 	/* An address or hostname; it never starts with '-', so fping cannot read it as an option. */
 	return length > 0U && length < LATENCY_TARGET_SIZE &&
-	       (target[0] == ':' || isalnum((unsigned char)target[0])) &&
-	       strspn(target, TARGET_CHARACTERS) == length;
+	       (bracketed_port(target) ||
+		((target[0] == ':' || isalnum((unsigned char)target[0])) &&
+		 strspn(target, TARGET_CHARACTERS) == length));
+}
+
+bool latency_target_has_port(const char *target)
+{
+	const char *colon = strchr(target, ':');
+
+	return bracketed_port(target) || (colon != NULL && colon != target &&
+					  strchr(colon + 1, ':') == NULL && port_suffix(colon));
 }
 
 bool latency_is_open(const struct latency *latency)

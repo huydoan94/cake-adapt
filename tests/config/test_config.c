@@ -208,6 +208,41 @@ static struct config valid_config(void)
 				.connection_active_threshold_bps = 2000000U };
 }
 
+/* With this reflector irtt starts, and every other method refuses its port. */
+static void refuse_port_outside_irtt(struct config *config, const char *reflector)
+{
+	const char *methods[] = { "fping", "fping-ts", "native", "native-ts" };
+	char expected[256];
+	char error[256] = "";
+
+	(void)snprintf(config->reflectors[0], sizeof(config->reflectors[0]), "%s", reflector);
+	(void)snprintf(config->pinger_method, sizeof(config->pinger_method), "irtt");
+	assert(validate_latency_config(config, error, sizeof(error)) == 0);
+	(void)snprintf(
+		expected,
+		sizeof(expected),
+		"reflector '%s' names a port, which only pinger_method 'irtt' takes",
+		reflector
+	);
+	for (size_t index = 0U; index < ARRAY_SIZE(methods); index++) {
+		const char *method = methods[index];
+
+		(void)snprintf(config->pinger_method, sizeof(config->pinger_method), "%s", method);
+		assert(validate_latency_config(config, error, sizeof(error)) != 0);
+		assert(strcmp(error, expected) == 0);
+	}
+}
+
+/* Only irtt takes host:port and [IPv6]:port reflectors; the others refuse a port before they run. */
+static void test_reflector_ports(void)
+{
+	struct config config = valid_config();
+
+	config.irtt_session_duration_us = 600000000U;
+	refuse_port_outside_irtt(&config, "194.5.147.94:3501");
+	refuse_port_outside_irtt(&config, "[2401:8360:e:27::1a]:3501");
+}
+
 /* ping_dscp: four names or empty, case ignored; a mark needs the native probes. */
 static void test_ping_dscp(void)
 {
@@ -714,6 +749,7 @@ int main(void)
 	test_interface_resolution();
 	test_irtt_ping_interface();
 	test_ping_dscp();
+	test_reflector_ports();
 	test_reflector_list_validation();
 	test_new_timer_and_limit_validation();
 	(void)puts("configuration validation tests passed");

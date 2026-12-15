@@ -538,6 +538,73 @@ static void test_prefix_and_extra_args_reach_owned_process(void)
 	assert(latency_target_valid("2001:4860:4860::8888"));
 }
 
+/* What a child printed until it closed its output: the prefix printf shows its command line. */
+static void read_child_output(struct latency *latency, size_t index, char *output, size_t size)
+{
+	struct pollfd descriptor = { .fd = latency_child_descriptor(latency, index),
+				     .events = POLLIN };
+	size_t length = 0U;
+
+	for (;;) {
+		ssize_t bytes;
+
+		assert(poll(&descriptor, 1U, 1000) > 0);
+		bytes = read(descriptor.fd, output + length, size - 1U - length);
+		assert(bytes >= 0);
+		if (bytes == 0)
+			break;
+		length += (size_t)bytes;
+	}
+	output[length] = '\0';
+}
+
+/* irtt gets host:port as written and a bare IPv6 address in brackets. */
+static void test_irtt_endpoints(void)
+{
+	struct latency latency;
+	const char *targets[] = { "194.5.147.94:3501",
+				  "2001:db8::1",
+				  "irtt.example.net:2112",
+				  "[2401:8360:e:27::1a]:3501" };
+	const char *endpoints[] = { "194.5.147.94:3501\n",
+				    "[2001:db8::1]\n",
+				    "irtt.example.net:2112\n",
+				    "[2401:8360:e:27::1a]:3501\n" };
+	struct latency_settings settings = fping_settings;
+	char error[256] = "";
+	char output[1024];
+
+	settings.method = PINGER_METHOD_IRTT;
+	settings.reflector_ping_interval_us = 300U * MILLISECOND;
+	settings.prefix = "/usr/bin/printf '%s\\n'";
+	latency_init(&latency, &settings);
+	assert(latency_open(&latency, targets, 4U, 0U, error, sizeof(error)) == 0);
+	for (uint64_t start_us = 300000U; start_us <= 600000U; start_us += 75000U)
+		assert(latency_irtt_start_children(&latency, start_us, error, sizeof(error)) == 0);
+	assert(!latency_irtt_start_pending(&latency));
+	for (size_t index = 0U; index < 4U; index++) {
+		size_t length;
+
+		read_child_output(&latency, index, output, sizeof(output));
+		length = strlen(output);
+		assert(length >= strlen(endpoints[index]));
+		assert(strcmp(output + length - strlen(endpoints[index]), endpoints[index]) == 0);
+	}
+	latency_close(&latency);
+	assert(latency_target_has_port("194.5.147.94:3501") &&
+	       latency_target_has_port("host:2112"));
+	assert(!latency_target_has_port("1.1.1.1") && !latency_target_has_port("2001:db8::1"));
+	assert(!latency_target_has_port("::1") && !latency_target_has_port(":1"));
+	assert(!latency_target_has_port("host:") && !latency_target_has_port("host:http"));
+	assert(latency_target_has_port("[2001:db8::1]:2112") &&
+	       latency_target_valid("[2001:db8::1]:2112"));
+	assert(latency_target_valid("[::ffff:192.0.2.1]:2112"));
+	assert(!latency_target_valid("[2001:db8::1]") && !latency_target_valid("[2001:db8::1]:"));
+	assert(!latency_target_valid("[]:2112") && !latency_target_valid("[host]:2112"));
+	assert(!latency_target_valid("[2001:db8::1]:2112x") &&
+	       !latency_target_valid("2001:db8::1]:2112"));
+}
+
 static void test_irtt_children_start_in_separate_slots(void)
 {
 	struct latency latency;
@@ -683,6 +750,7 @@ int main(void)
 	test_prefix_and_extra_args_reach_owned_process();
 	test_fping_session_interface();
 	test_irtt_children_start_in_separate_slots();
+	test_irtt_endpoints();
 	test_method_lookup();
 	test_pinger_executable_must_be_available();
 

@@ -89,7 +89,7 @@ CAKE qdiscs:
 
 | Name | Type | Default | Description |
 | --- | --- | --- | --- |
-| `reflectors` | list | *(required)* | Hosts to ping; reliable, quick ICMP responders such as public DNS. |
+| `reflectors` | list | *(required)* | Hosts to ping; reliable, quick ICMP responders such as public DNS. For `irtt`, IRTT servers, as `host` (port 2112), `host:port` or `[IPv6]:port`. |
 | `no_pingers` | integer | `6` | Reflectors pinged at a time; 1 to the number of reflectors. |
 | `reflector_ping_interval_s` | decimal | `0.3` | Interval between pings to each active reflector. |
 | `randomize_reflectors` | boolean | `1` | Shuffle the list at start. |
@@ -101,11 +101,12 @@ CAKE qdiscs:
 | `native` | ICMP echo from the daemon; half the round trip per direction | nothing |
 | `native-ts` | ICMP timestamps; separate one-way delays (IPv4 only) | nothing |
 | `fping`, `fping-ts` | as their native counterparts, from a child process | package `fping` |
-| `irtt` | experimental, never run against a real server | package `irtt` |
+| `irtt` | experimental: IRTT sessions to IRTT servers; separate one-way delays; about 5 MB of memory per session | package `irtt` |
 
 - Reflectors come only from this list (no remote list as in cake-autorate).
 - `native` default is a deliberate difference from cake-autorate (fping): no child process or package, less total CPU on the test VM.
 - `native`/`native-ts`: numeric addresses only (no lookup over the measured link), refuse `ping_extra_args` and `ping_prefix_string`, never switch method on their own. Design: [native ICMP probes](design/native-icmp.md).
+- `irtt` only: a reflector may name its port (`194.5.147.94:3501`, `[2401:8360:e:27::1a]:3501`); the other methods refuse one. A bare IPv6 address is passed in brackets, on port 2112.
 - A missing `fping` or `irtt` package: the instance doesn't start; syslog names the package.
 - `ping_extra_args` and `ping_prefix_string` live in `/etc/cake-adapt/exec` ([Options only root sets](#options-only-root-sets)).
 

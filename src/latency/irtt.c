@@ -47,7 +47,8 @@ spawn_irtt_child(struct latency *latency, size_t child_index, char *error, size_
 
 	format_duration(interval, settings->reflector_ping_interval_us);
 	format_duration(duration, settings->irtt_session_duration_us);
-	if (strchr(child->target, ':') == NULL)
+	/* irtt reads host:port and [IPv6]:port as given; a bare IPv6 address needs brackets. */
+	if (strchr(child->target, ':') == NULL || latency_target_has_port(child->target))
 		(void)strcpy(endpoint, child->target);
 	else
 		(void)snprintf(endpoint, sizeof(endpoint), "[%s]", child->target);
