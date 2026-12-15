@@ -456,6 +456,11 @@ function derivedInterface(name, value) {
 	return '';
 }
 
+/* Whether a pinger_method value (empty: the daemon's default) is the daemon's own probes, which ping_dscp marks. */
+function nativePinger(method) {
+	return nativePingers.includes(String(method || defaults.pinger_method || ''));
+}
+
 /* Whether a pinger_method value (empty: the daemon's default) reports one shared echo delay. */
 function echoPinger(method) {
 	return echoPingers.includes(String(method || defaults.pinger_method || ''));
@@ -611,7 +616,7 @@ function rootOnlyLeftovers(sections) {
 return view.extend({
 	/* Exposed for the unit tests in the cake-adapt repository (tests/luci_config.js). */
 	instanceErrors, reflectorError, reflectorTooLong, latencyChecked, defaults, scales, parseFeatures,
-	parseDefaults, rootOnlyLeftovers, derivedInterface, rateHint, deviceNames, pingerLabels, echoPinger,
+	parseDefaults, rootOnlyLeftovers, derivedInterface, rateHint, deviceNames, pingerLabels, echoPinger, nativePinger,
 	syncEchoBoxes, starterReflectors,
 
 	load() {
@@ -734,13 +739,13 @@ return view.extend({
 		for (const method of pingerMethods)
 			o.value(method, pingerLabels[method]);
 		o = a.taboption('pinger', form.ListValue, 'ping_dscp', _('Probe DSCP mark'),
-			_('Not every ISP honours this, and some drop marked pings: if pings start to fail, set it back to the default.'));
+			_('For the native pingers only (native and native-ts). Not every ISP honours this, and some drop marked pings: if pings start to fail, set it back to the default.'));
 		o.value('', _('Default: CS0, no mark'));
 		o.value('EF', _('EF: expedited forwarding'));
 		o.value('CS4', _('CS4: real-time interactive'));
 		o.value('AF21', _('AF21: low-latency data'));
 		/* The daemon's own probes only; hidden for the others, and dropped on save. */
-		for (const method of [ ...nativePingers, ...(nativePingers.includes(defaults.pinger_method) ? [ '' ] : []) ])
+		for (const method of [ ...nativePingers, ...(nativePinger('') ? [ '' ] : []) ])
 			o.depends('pinger_method', method);
 		o = a.taboption('pinger', form.Value, 'irtt_session_duration_m', _('IRTT session length (min)'),
 			_('Length of each IRTT session.'));
@@ -958,6 +963,9 @@ return view.extend({
 			if (!echoPinger(values.pinger_method))
 				for (const name of echoOptions)
 					delete values[name];
+			/* Hidden for another pinger, the mark is deleted on save: nothing to refuse. */
+			if (!nativePinger(values.pinger_method))
+				delete values.ping_dscp;
 			const errors = instanceErrors((name) => values[name], features);
 
 			cache[section_id] = errors;

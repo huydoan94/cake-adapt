@@ -35,7 +35,7 @@ Sections: [Basic](#basic) · [Shaper rates](#shaper-rates) ·
 | `ul_if` | string | *(none)* | Upload interface, overriding `interface`; set with `dl_if`. |
 | `dl_if` | string | *(none)* | Download interface, overriding `interface`; set with `ul_if`. |
 | `ping_interface` | string | *(upload interface)* | Interface the pings leave through (notes below). Not in cake-autorate. |
-| `ping_dscp` | string | *(none)* | DSCP mark on the native probes: `EF`, `CS4`, `AF21`, or empty/`CS0` for none (notes below). Not in cake-autorate. |
+| `ping_dscp` | string | *(none)* | Native pingers only. DSCP mark on their probes: `EF`, `CS4`, `AF21`, or empty/`CS0` for none (notes below). Not in cake-autorate. |
 | `adjust_dl_shaper_rate` | boolean | `0` | Adjust the download rate; `0` only observes. cake-autorate: `1`. |
 | `adjust_ul_shaper_rate` | boolean | `0` | Adjust the upload rate; `0` only observes. cake-autorate: `1`. |
 

@@ -499,6 +499,7 @@ assert.deepStrictEqual(option('ping_dscp').alternatives,
 	[ [ 'pinger_method', 'native' ], [ 'pinger_method', 'native-ts' ], [ 'pinger_method', '' ] ]);
 assert.deepStrictEqual(option('ping_dscp').choices.map(([ key ]) => key), [ '', 'EF', 'CS4', 'AF21' ]);
 assert.ok(option('ping_dscp').description.includes('set it back to the default'));
+assert.ok(option('ping_dscp').description.startsWith('For the native pingers only'));
 assert.ok(!option('ping_dscp').retain);
 /* Only an echo pinger (native, fping; empty is the daemon's default, native) has a delay to attribute. */
 for (const [ method, echo ] of [ [ '', true ], [ 'native', true ], [ 'fping', true ], [ 'native-ts', false ], [ 'fping-ts', false ], [ 'irtt', false ] ])
@@ -785,6 +786,14 @@ assert.ok(show({ enabled: '0', adjust_dl_shaper_rate: '0', adjust_ul_shaper_rate
 /* A hidden attribution does not block saving with a timestamp pinger: saving clears it. */
 assert.strictEqual(show({ pinger_method: 'native-ts', tcp_delay_attribution: '1', tcp_ts_request: '1' }, 'pinger_method', 'native-ts'), true);
 assert.strictEqual(show({ pinger_method: 'fping-ts', tcp_delay_attribution: '1' }, 'tcp_delay_attribution', '1'), true);
+/* A stored mark is no error once another pinger hides it: saving deletes it. */
+stored.ping_dscp = 'EF';
+assert.strictEqual(show({ pinger_method: 'fping', ping_dscp: 'EF' }, 'pinger_method', 'fping'), true, 'fping with a hidden mark saves');
+assert.strictEqual(show({ pinger_method: 'native', ping_dscp: 'EF' }, 'pinger_method', 'native'), true);
+assert.ok(show({ pinger_method: 'native', ping_dscp: 'AF41' }, 'ping_dscp', 'AF41').includes("must be empty"));
+delete stored.ping_dscp;
+for (const [ method, native ] of [ [ '', true ], [ 'native', true ], [ 'native-ts', true ], [ 'fping', false ], [ 'fping-ts', false ], [ 'irtt', false ] ])
+	assert.strictEqual(view.nativePinger(method), native, `native pinger: ${method}`);
 /* With an echo pinger the rules still apply. */
 assert.ok(show({ pinger_method: 'native', tcp_ts_request: '1' }, 'tcp_ts_request', '1').includes('needs tcp_delay_attribution'));
 /* The stored legacy target reaches the checks. */
