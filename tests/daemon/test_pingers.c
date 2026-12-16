@@ -120,10 +120,20 @@ bool links_ready(const struct daemon *daemon)
 	return false;
 }
 
+/* Every active slot polls the same address here. */
 void reflectors_active(const struct daemon *daemon, const char *targets[])
 {
 	(void)daemon;
-	(void)targets;
+	for (size_t index = 0U; index < CONFIG_MAX_REFLECTORS; index++)
+		targets[index] = "198.51.100.9";
+}
+
+static uint64_t health_reset_us;
+
+void reflectors_reset_health(struct daemon *daemon, uint64_t timestamp_us)
+{
+	(void)daemon;
+	health_reset_us = timestamp_us;
 }
 
 void ustream_consume(struct ustream *stream, int length)
@@ -331,12 +341,76 @@ static void test_ping_interface_link_events(void)
 	latency->active = false;
 }
 
+/* Waking pingers wait two ping intervals for replies; IRTT also its handshake. */
+static void test_setup_grace(void)
+{
+	static struct daemon daemon;
+	const struct config config = { .reflector_ping_interval_us = 300U * MILLISECOND };
+	struct daemon_pingers *pingers = &daemon.pingers;
+	struct latency *latency = &pingers->latency;
+
+	initialize(&daemon, &config);
+	latency->active = false;
+	pingers_resume(&daemon, 50U * SECOND);
+	assert(pingers->grace_until_us == 50U * SECOND + 600U * MILLISECOND);
+	assert(health_reset_us == pingers->grace_until_us);
+	initialize(&daemon, &config);
+	daemon.pinger_method = PINGER_METHOD_IRTT;
+	latency->active = false;
+	pingers_resume(&daemon, 50U * SECOND);
+	assert(pingers->grace_until_us == 50U * SECOND + IRTT_START_GRACE_US);
+	assert(health_reset_us == pingers->grace_until_us);
+}
+
+/*
+ * A rotated slot: native probes reopen every target at once and ask no extra
+ * grace; IRTT moves the slot's session alone and asks for its handshake.
+ */
+static void test_replace_slot(void)
+{
+	static struct daemon daemon;
+	const struct config config = { .reflector_ping_interval_us = 300U * MILLISECOND };
+	const struct latency_settings irtt = { .method = PINGER_METHOD_IRTT,
+					       .reflector_ping_interval_us = 300U * MILLISECOND };
+	struct daemon_pingers *pingers = &daemon.pingers;
+	struct latency *latency = &pingers->latency;
+	struct latency_child *first = &latency->children[0];
+	struct latency_child *second = &latency->children[1];
+	const struct uloop_timeout *start_timer = &pingers->start_timer;
+
+	initialize(&daemon, &config);
+	assert(pingers_replace_slot(&daemon, 1U, 10U * SECOND) == 0U);
+	/* Reopened; links are not ready here, so the session stays closed. */
+	assert(!latency->active);
+
+	initialize(&daemon, &config);
+	daemon.pinger_method = PINGER_METHOD_IRTT;
+	latency_init(latency, &irtt);
+	latency->active = true;
+	latency->child_count = 2U;
+	first->target = "192.0.2.1";
+	second->target = "192.0.2.2";
+	first->next_start_us = 99U * SECOND;
+	second->next_start_us = 99U * SECOND;
+	fake_monotonic_us = 10U * SECOND;
+	assert(pingers_replace_slot(&daemon, 1U, 10U * SECOND) == IRTT_START_GRACE_US);
+	assert(latency->active && strcmp(first->target, "192.0.2.1") == 0);
+	assert(strcmp(second->target, "198.51.100.9") == 0);
+	/* The next ping slot begins at 10.2 s; the second of two sessions starts halfway. */
+	assert(second->next_start_us == 10U * SECOND + 350U * MILLISECOND);
+	assert(start_timer->pending && timer_delay == 350);
+	pingers_close(&daemon);
+	assert(!start_timer->pending);
+}
+
 int main(void)
 {
 	static struct daemon daemon;
 	const struct config config = { .interface_up_check_interval_us = 10U * SECOND };
 
 	test_ping_interface_link_events();
+	test_setup_grace();
+	test_replace_slot();
 	initialize(&daemon, &config);
 	handle_native_tick(&daemon.pingers.native_timer);
 	assert(timer_delay == 50);

@@ -8,6 +8,7 @@
 #include "common/random.h"
 #include "logging/log.h"
 #include "logging/records.h"
+#include "constants/latency.h"
 #include "constants/logging.h"
 #include "constants/options.h"
 #include "constants/units.h"
@@ -150,6 +151,38 @@ void reflectors_reset_health(struct daemon *daemon, uint64_t timestamp_us)
 		reflector_health_reset(&reflectors->health[index], timestamp_us);
 }
 
+/*
+ * Counts a replacement; more than REFLECTOR_REPLACEMENT_BURST_COUNT within the
+ * window say that reflectors keep failing their health checks (probe loss,
+ * for one), which syslog reports once per window.
+ */
+static void count_replacement(struct daemon *daemon, uint64_t timestamp_us)
+{
+	struct daemon_reflectors *reflectors = &daemon->reflectors;
+
+	if (reflectors->burst_count == 0U || interval_elapsed(
+						     timestamp_us,
+						     reflectors->burst_start_us,
+						     REFLECTOR_REPLACEMENT_BURST_WINDOW_US
+					     )) {
+		reflectors->burst_start_us = timestamp_us;
+		reflectors->burst_count = 0U;
+		reflectors->burst_reported = false;
+	}
+	reflectors->burst_count++;
+	if (reflectors->burst_count > REFLECTOR_REPLACEMENT_BURST_COUNT &&
+	    !reflectors->burst_reported) {
+		log_message(
+			LOG_LEVEL_WARNING,
+			"reflector replacement degraded: %zu replacements within %.0f s;"
+			" reflectors keep missing health checks, so probes may be lost",
+			reflectors->burst_count,
+			us_to_sec_decimal(REFLECTOR_REPLACEMENT_BURST_WINDOW_US)
+		);
+		reflectors->burst_reported = true;
+	}
+}
+
 static void replace_active_reflector(struct daemon *daemon, size_t pinger, uint64_t timestamp_us)
 {
 	struct daemon_reflectors *reflectors = &daemon->reflectors;
@@ -168,8 +201,9 @@ static void replace_active_reflector(struct daemon *daemon, size_t pinger, uint6
 		);
 	} else {
 		log_message(
-			LOG_LEVEL_DEBUG,
-			"replacing reflector: %s with %s.",
+			LOG_LEVEL_INFO,
+			"reflector replaced: slot=%zu reflector=%s replacement=%s",
+			pinger,
 			bad,
 			reflector_name(daemon, active)
 		);
@@ -189,15 +223,19 @@ static void replace_active_reflector(struct daemon *daemon, size_t pinger, uint6
 		}
 		reflector_rotate(reflectors->order, reflector_count, active, pinger);
 	}
-	reflector_health_reset(&reflectors->health[pinger], timestamp_us);
 	log_message(
 		LOG_LEVEL_DEBUG,
 		"Resetting reflector offences associated with reflector: %s.",
 		reflector_name(daemon, pinger)
 	);
-	/* One pinger session (native sockets or an fping process) owns all active targets. */
+	/* The slot's new session gets time for its first reply before it is checked. */
+	reflector_health_reset(
+		&reflectors->health[pinger],
+		rotate ? timestamp_us + pingers_replace_slot(daemon, pinger, timestamp_us) :
+			 timestamp_us
+	);
 	if (rotate)
-		pingers_reopen(daemon);
+		count_replacement(daemon, timestamp_us);
 }
 
 static bool compare_active_reflectors(struct daemon *daemon, uint64_t timestamp_us)

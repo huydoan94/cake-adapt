@@ -74,8 +74,15 @@ void pingers_unsuspend(struct daemon *daemon, uint64_t timestamp_us);
 /* Leaving IDLE: start again with setup grace. */
 void pingers_resume(struct daemon *daemon, uint64_t timestamp_us);
 
-/* Restart now with the current reflectors, as after a rotation. */
+/* Restart now with the current reflectors. */
 void pingers_reopen(struct daemon *daemon);
+
+/*
+ * The reflector in slot changed (a rotation): IRTT moves that slot's session
+ * alone, native probes and fping reopen every target. Returns how long the
+ * slot's health checks should wait for its first reply.
+ */
+uint64_t pingers_replace_slot(struct daemon *daemon, size_t slot, uint64_t timestamp_us);
 
 /* The ping interface came up: retry a failed session now, or reopen one bound to its old index. */
 void pingers_link_event(struct daemon *daemon, const struct netlink_link_event *event);
@@ -136,5 +143,13 @@ void child_pingers_release_output(struct pinger_child_watch *watch);
 
 /* Starts the irtt children that are due, and schedules the next start. */
 bool child_pingers_start_irtt(struct daemon *daemon);
+
+/* Moves the irtt session in slot to target; the others keep running. */
+void child_pingers_replace_irtt(
+	struct daemon *daemon,
+	size_t slot,
+	const char *target,
+	uint64_t timestamp_us
+);
 
 #endif

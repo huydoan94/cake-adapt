@@ -44,6 +44,10 @@ struct daemon_reflectors {
 	bool clock_failed;
 	uint64_t last_replacement_us;
 	uint64_t last_comparison_us;
+	/* Replacements counted from burst_start_us, reported once per window when too many. */
+	uint64_t burst_start_us;
+	size_t burst_count;
+	bool burst_reported;
 };
 
 int reflectors_start(struct daemon *daemon, uint64_t start_us);

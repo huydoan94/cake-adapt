@@ -219,6 +219,27 @@ bool child_pingers_start_irtt(struct daemon *daemon)
 	return true;
 }
 
+void child_pingers_replace_irtt(
+	struct daemon *daemon,
+	size_t slot,
+	const char *target,
+	uint64_t timestamp_us
+)
+{
+	struct daemon_pingers *pingers = &daemon->pingers;
+	struct uloop_timeout *stop_timer = &pingers->stop_timer;
+
+	/* uloop must know the old process before it is stopped, to reap it. */
+	child_pingers_register(daemon);
+	child_pingers_release_output(&pingers->watches[slot]);
+	latency_irtt_replace_child(&pingers->latency, slot, target, timestamp_us);
+	/* Escalate once if SIGTERM is ignored; the exit handler starts the new session. */
+	if (latency_stopping(&pingers->latency) && !stop_timer->pending)
+		(void)uloop_timeout_set(stop_timer, us_to_timeout_ms(CHILD_STOP_TIMEOUT_US));
+	/* A slot whose session had not started yet starts on schedule. */
+	(void)child_pingers_start_irtt(daemon);
+}
+
 static void handle_latency_start(struct uloop_timeout *timer)
 {
 	struct daemon *daemon =

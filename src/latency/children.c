@@ -98,10 +98,13 @@ static int spawn_child(char *const arguments[], const int output_pipe[2], pid_t 
 	/*
 	 * uloop ignores SIGPIPE, and an ignored signal survives exec. With the
 	 * default restored, a pinger whose reader died (even by SIGKILL) exits on
-	 * its next write instead of running on as an orphan.
+	 * its next write instead of running on as an orphan. The daemon also
+	 * ignores the log signals outside their handlers; a pinger has its own.
 	 */
 	(void)sigemptyset(&default_signals);
 	(void)sigaddset(&default_signals, SIGPIPE);
+	(void)sigaddset(&default_signals, SIGUSR1);
+	(void)sigaddset(&default_signals, SIGUSR2);
 
 	result = posix_spawnattr_setsigmask(&attributes, &child_signal_mask);
 	if (result == 0)

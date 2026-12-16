@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <getopt.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -180,6 +181,13 @@ int main(int argc, char **argv)
 	enum pinger_method pinger_method;
 	int ret;
 
+	/*
+	 * SIGUSR1 and SIGUSR2 export and reset the logs while the daemon runs. Before
+	 * their handlers are in place, and after shutdown removes them (uloop then
+	 * restores this), a late or early log signal must not end the daemon.
+	 */
+	(void)signal(SIGUSR1, SIG_IGN);
+	(void)signal(SIGUSR2, SIG_IGN);
 	ret = parse_options(argc, argv, &options);
 	if (ret >= 0)
 		return ret;

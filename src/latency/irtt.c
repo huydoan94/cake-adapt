@@ -10,6 +10,7 @@
 
 #include <errno.h>
 #include <inttypes.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -68,6 +69,18 @@ spawn_irtt_child(struct latency *latency, size_t child_index, char *error, size_
 	return ret;
 }
 
+/* A session's start in the ping slot after timestamp_us, its sessions spread across the slot. */
+static uint64_t
+slot_start_us(const struct latency *latency, size_t child_index, uint64_t timestamp_us)
+{
+	const struct latency_settings *settings = &latency->settings;
+	uint64_t interval_us = settings->reflector_ping_interval_us;
+	uint64_t elapsed_us = timestamp_us - settings->slot_origin_us;
+	uint64_t first_start_us = timestamp_us + interval_us - elapsed_us % interval_us;
+
+	return first_start_us + child_index * rounded_divide(interval_us, latency->child_count);
+}
+
 /* Sessions start one per target, spread over the ping slot after timestamp_us. */
 static int irtt_open(
 	struct latency *latency,
@@ -78,11 +91,6 @@ static int irtt_open(
 	size_t error_size
 )
 {
-	const struct latency_settings *settings = &latency->settings;
-	uint64_t interval_us = settings->reflector_ping_interval_us;
-	uint64_t elapsed_us = timestamp_us - settings->slot_origin_us;
-	uint64_t first_start_us = timestamp_us + interval_us - elapsed_us % interval_us;
-	uint64_t spacing_us = rounded_divide(interval_us, target_count);
 	struct child_command command;
 	size_t index;
 
@@ -91,15 +99,42 @@ static int irtt_open(
 		return -1;
 	child_command_free(&command);
 
+	latency->child_count = target_count;
 	for (index = 0U; index < target_count; index++) {
 		struct latency_child *child = &latency->children[index];
 
 		child->target = targets[index];
-		child->next_start_us = first_start_us + index * spacing_us;
+		child->next_start_us = slot_start_us(latency, index, timestamp_us);
 	}
 	latency->active = true;
-	latency->child_count = target_count;
 	return 0;
+}
+
+void latency_irtt_replace_child(
+	struct latency *latency,
+	size_t child_index,
+	const char *target,
+	uint64_t timestamp_us
+)
+{
+	struct latency_child *child = &latency->children[child_index];
+
+	if (child->output_descriptor >= 0)
+		(void)close(child->output_descriptor);
+	child->output_descriptor = -1;
+	/* A prefix may launch irtt as a child; terminate the owned group too. */
+	if (child->process_identifier > 0 && !child->stopping) {
+		(void)kill(-child->process_identifier, SIGTERM);
+		child->stopping = true;
+	}
+	child->target = target;
+	child->next_start_us = slot_start_us(latency, child_index, timestamp_us);
+}
+
+/* No output and no unreaped process: the slot can start a session. */
+static bool startable(const struct latency_child *child)
+{
+	return child->output_descriptor < 0 && child->process_identifier <= 0;
 }
 
 int latency_irtt_start_children(
@@ -114,7 +149,7 @@ int latency_irtt_start_children(
 	for (index = 0U; index < latency->child_count; index++) {
 		struct latency_child *child = &latency->children[index];
 
-		if (child->output_descriptor >= 0 || timestamp_us < child->next_start_us)
+		if (!startable(child) || timestamp_us < child->next_start_us)
 			continue;
 		if (spawn_irtt_child(latency, index, error, error_size) != 0) {
 			latency_close(latency);
@@ -135,7 +170,7 @@ bool latency_irtt_start_pending(const struct latency *latency)
 	for (index = 0U; index < latency->child_count; index++) {
 		const struct latency_child *child = &latency->children[index];
 
-		if (child->output_descriptor < 0)
+		if (startable(child))
 			return true;
 	}
 	return false;
@@ -149,7 +184,7 @@ uint64_t latency_irtt_next_start_us(const struct latency *latency)
 	for (index = 0U; index < latency->child_count; index++) {
 		const struct latency_child *child = &latency->children[index];
 
-		if (child->output_descriptor < 0 && child->next_start_us < next_us)
+		if (startable(child) && child->next_start_us < next_us)
 			next_us = child->next_start_us;
 	}
 	return next_us;

@@ -127,7 +127,22 @@ int latency_irtt_start_children(
 	size_t error_size
 );
 
+/* A session waits to start: its slot has no output and no unreaped process. */
 bool latency_irtt_start_pending(const struct latency *latency);
+
+/*
+ * Moves child_index's session to target: the old session is stopped (SIGTERM;
+ * reaped and reported as LATENCY_PROBE_STOPPED as usual) and the new one
+ * starts in the slot's next ping slot after timestamp_us, once the old one is
+ * reaped. The other sessions keep running. target is borrowed, as in
+ * latency_open().
+ */
+void latency_irtt_replace_child(
+	struct latency *latency,
+	size_t child_index,
+	const char *target,
+	uint64_t timestamp_us
+);
 
 uint64_t latency_irtt_next_start_us(const struct latency *latency);
 

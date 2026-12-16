@@ -36,6 +36,15 @@
 #define INITIAL_ONE_WAY_BASELINE_US (100U * MILLISECOND)
 #define IRTT_FAST_EXIT_RETRY_US SECOND
 #define IRTT_FAST_EXIT_THRESHOLD_US (UINT64_C(3) * SECOND)
+/*
+ * A new IRTT session needs a handshake before its first reply, retried after
+ * 1 s and 2 s more when a packet is lost (irtt's default timeouts): its
+ * health checks wait this long after it is scheduled.
+ */
+#define IRTT_START_GRACE_US (UINT64_C(3) * SECOND)
+/* More reflector replacements than this within the window are reported as degraded. */
+#define REFLECTOR_REPLACEMENT_BURST_COUNT 5U
+#define REFLECTOR_REPLACEMENT_BURST_WINDOW_US MINUTE
 
 /* Stopping a pinger child. */
 #define CHILD_STOP_ATTEMPTS 50U

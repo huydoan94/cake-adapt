@@ -401,10 +401,15 @@ static unsigned long long ignored_signals(const char *status)
 	return strtoull(line + strlen("SigIgn:"), NULL, 16);
 }
 
-/* uloop ignores SIGPIPE; a pinger must get the default back to exit when orphaned. */
+/*
+ * uloop ignores SIGPIPE, and the daemon SIGUSR1 and SIGUSR2 outside their handlers:
+ * a pinger gets the defaults back, so it exits when orphaned.
+ */
 static void test_pinger_restores_sigpipe(void)
 {
 	const unsigned long long sigpipe = 1ULL << (SIGPIPE - 1);
+	/* The daemon ignores the log signals outside their handlers. */
+	const unsigned long long log_signals = (1ULL << (SIGUSR1 - 1)) | (1ULL << (SIGUSR2 - 1));
 	struct latency latency;
 	struct latency_settings settings = fping_settings;
 	const char *targets[] = { "127.0.0.1" };
@@ -417,11 +422,12 @@ static void test_pinger_restores_sigpipe(void)
 	FILE *status;
 
 	assert(signal(SIGPIPE, SIG_IGN) != SIG_ERR);
+	assert(signal(SIGUSR1, SIG_IGN) != SIG_ERR && signal(SIGUSR2, SIG_IGN) != SIG_ERR);
 	status = fopen("/proc/self/status", "r");
 	assert(status != NULL);
 	own[fread(own, 1U, sizeof(own) - 1U, status)] = '\0';
 	assert(fclose(status) == 0);
-	assert((ignored_signals(own) & sigpipe) != 0U);
+	assert((ignored_signals(own) & (sigpipe | log_signals)) == (sigpipe | log_signals));
 
 	settings.prefix = "/bin/sh -c 'exec cat /proc/self/status'";
 	latency_init(&latency, &settings);
@@ -440,11 +446,12 @@ static void test_pinger_restores_sigpipe(void)
 		length += (size_t)bytes;
 	}
 	output[length] = '\0';
-	assert((ignored_signals(output) & sigpipe) == 0U);
+	assert((ignored_signals(output) & (sigpipe | log_signals)) == 0U);
 	process_identifier = latency_child_process(&latency, 0U);
 	latency_close(&latency);
 	reap_stopped_child(&latency, 0U, process_identifier);
 	assert(signal(SIGPIPE, SIG_DFL) != SIG_ERR);
+	assert(signal(SIGUSR1, SIG_DFL) != SIG_ERR && signal(SIGUSR2, SIG_DFL) != SIG_ERR);
 }
 
 /* Without -I the session uses ping_interface; each form of -I names fping's own. */
@@ -675,6 +682,81 @@ static void test_irtt_children_start_in_separate_slots(void)
 	assert(!latency_stopping(&latency));
 }
 
+/* The first line a child printed; the prefix echoes its command line, then waits. */
+static void read_first_line(struct latency *latency, size_t index, char *line, size_t size)
+{
+	struct pollfd descriptor = { .fd = latency_child_descriptor(latency, index),
+				     .events = POLLIN };
+	size_t length = 0U;
+
+	while (length == 0U || line[length - 1U] != '\n') {
+		ssize_t bytes;
+
+		assert(poll(&descriptor, 1U, 1000) > 0);
+		bytes = read(descriptor.fd, line + length, size - 1U - length);
+		assert(bytes > 0);
+		length += (size_t)bytes;
+	}
+	line[length] = '\0';
+}
+
+/*
+ * A replaced reflector moves one IRTT session: the old one is stopped, the
+ * slot starts nothing until it is reaped, then the new target starts in the
+ * slot's next ping slot. The other session keeps running throughout.
+ */
+static void test_irtt_replace_child(void)
+{
+	struct latency latency;
+	const char *targets[] = { "192.0.2.1", "192.0.2.2" };
+	struct latency_settings settings = fping_settings;
+	char error[256] = "";
+	char line[256];
+	pid_t old_first;
+	pid_t second;
+
+	settings.method = PINGER_METHOD_IRTT;
+	settings.reflector_ping_interval_us = 300U * MILLISECOND;
+	settings.prefix = "/bin/sh -c 'echo \"$*\"; exec sleep 30' sh";
+	latency_init(&latency, &settings);
+	assert(latency_open(&latency, targets, 2U, 0U, error, sizeof(error)) == 0);
+	assert(latency_irtt_start_children(&latency, 450000U, error, sizeof(error)) == 0);
+	assert(!latency_irtt_start_pending(&latency));
+	old_first = latency_child_process(&latency, 0U);
+	second = latency_child_process(&latency, 1U);
+	read_first_line(&latency, 1U, line, sizeof(line));
+	assert(strstr(line, "192.0.2.2") != NULL);
+
+	/* At 1.0 s the next slot begins at 1.2 s; slot 0 starts at its beginning. */
+	latency_irtt_replace_child(&latency, 0U, "198.51.100.7", SECOND);
+	assert(latency_child_descriptor(&latency, 0U) == -1);
+	assert(latency_child_process(&latency, 0U) == old_first && latency_stopping(&latency));
+	assert(latency_child_process(&latency, 1U) == second);
+	assert(latency_child_descriptor(&latency, 1U) >= 0 && latency_is_open(&latency));
+	/* Nothing starts in the slot while its old session is unreaped. */
+	assert(!latency_irtt_start_pending(&latency));
+	assert(latency_irtt_next_start_us(&latency) == UINT64_MAX);
+	assert(latency_irtt_start_children(&latency, 2U * SECOND, error, sizeof(error)) == 0);
+	assert(latency_child_process(&latency, 0U) == old_first);
+	reap_stopped_child(&latency, 0U, old_first);
+
+	assert(latency_irtt_start_pending(&latency));
+	assert(latency_irtt_next_start_us(&latency) == 1200000U);
+	assert(latency_irtt_start_children(&latency, 1200000U, error, sizeof(error)) == 0);
+	assert(!latency_irtt_start_pending(&latency));
+	assert(latency_child_process(&latency, 0U) > 0 &&
+	       latency_child_process(&latency, 0U) != old_first);
+	assert(latency_child_process(&latency, 1U) == second);
+	read_first_line(&latency, 0U, line, sizeof(line));
+	assert(strstr(line, "198.51.100.7") != NULL && strstr(line, "192.0.2.1") == NULL);
+
+	old_first = latency_child_process(&latency, 0U);
+	latency_close(&latency);
+	reap_stopped_child(&latency, 0U, old_first);
+	reap_stopped_child(&latency, 1U, second);
+	assert(!latency_stopping(&latency));
+}
+
 /* Each method name maps to one method, and back; anything else is unknown. */
 static void test_method_lookup(void)
 {
@@ -751,6 +833,7 @@ int main(void)
 	test_fping_session_interface();
 	test_irtt_children_start_in_separate_slots();
 	test_irtt_endpoints();
+	test_irtt_replace_child();
 	test_method_lookup();
 	test_pinger_executable_must_be_available();
 

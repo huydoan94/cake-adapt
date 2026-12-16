@@ -249,14 +249,20 @@ bool pingers_watch(struct daemon *daemon)
 	return child_pingers_watch(daemon);
 }
 
-/* Match cake-autorate's two-period setup grace after (re)starting pingers. */
+/*
+ * Match cake-autorate's two-period setup grace after (re)starting pingers;
+ * IRTT sessions also need their handshake, which a lost packet delays.
+ */
 static void grant_grace(struct daemon *daemon, uint64_t timestamp_us)
 {
 	struct daemon_pingers *pingers = &daemon->pingers;
 	const struct config *config = daemon->config;
+	uint64_t grace_us = 2U * config->reflector_ping_interval_us;
 
+	if (daemon->pinger_method == PINGER_METHOD_IRTT && grace_us < IRTT_START_GRACE_US)
+		grace_us = IRTT_START_GRACE_US;
 	pingers->last_response_us = timestamp_us;
-	pingers->grace_until_us = timestamp_us + 2U * config->reflector_ping_interval_us;
+	pingers->grace_until_us = timestamp_us + grace_us;
 	reflectors_reset_health(daemon, pingers->grace_until_us);
 }
 
@@ -327,6 +333,21 @@ void pingers_link_event(struct daemon *daemon, const struct netlink_link_event *
 		);
 		pingers_reopen(daemon);
 	}
+}
+
+uint64_t pingers_replace_slot(struct daemon *daemon, size_t slot, uint64_t timestamp_us)
+{
+	struct daemon_pingers *pingers = &daemon->pingers;
+	const char *targets[CONFIG_MAX_REFLECTORS];
+
+	/* Native sockets and an fping process serve every active target at once. */
+	if (daemon->pinger_method != PINGER_METHOD_IRTT || !latency_is_open(&pingers->latency)) {
+		pingers_reopen(daemon);
+		return 0U;
+	}
+	reflectors_active(daemon, targets);
+	child_pingers_replace_irtt(daemon, slot, targets[slot], timestamp_us);
+	return IRTT_START_GRACE_US;
 }
 
 void pingers_restart(struct daemon *daemon, uint64_t timestamp_us)
