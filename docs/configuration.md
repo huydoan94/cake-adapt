@@ -156,7 +156,7 @@ Signals and the writer thread:
 
 | Item | Behaviour |
 | --- | --- |
-| `SIGUSR1` / `SIGUSR2` | export / empty the logs in place; `tail -f` stays attached across rotation and reset |
+| `SIGUSR1` / `SIGUSR2` | export / empty the logs in place; `tail -f` stays attached across rotation and reset; ignored while starting and stopping, never inherited by pingers |
 | Writer thread | writes file, terminal, syslog; rotation, export, reset; never holds up control |
 | Queue | 128 KB; when behind (stuck logd), drops the oldest and logs `N older log lines and M syslog messages were overwritten: the log writer fell behind`; `SIGUSR1`/`SIGUSR2` never lost |
 
@@ -298,6 +298,9 @@ Defaults are cake-autorate's and suit most lines.
 | `reflector_sum_owd_baselines_delta_thr_ms` | decimal | `20.0` | Baseline gap to the best reflector that replaces one. |
 | `reflector_owd_delta_ewma_delta_thr_ms` | decimal | `10.0` | Delay-increase gap to the best that replaces one. |
 | `retain_reflector_stats` | boolean | `1` | Keep a replaced reflector's baseline for reuse. |
+
+- Each replacement is logged at INFO (`reflector replaced: slot=… reflector=… replacement=…`). More than 5 within 60 s sends one syslog WARNING per burst (`reflector replacement degraded`): the reflectors keep missing health checks, often from loss on the path.
+- `native` and `fping` restart their probes on a replacement. `irtt` moves only that slot's session, and its new reflector gets 3 s for the handshake before health checks count.
 
 ## Timing
 

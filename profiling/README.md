@@ -8,6 +8,20 @@ product.
 
 Older entries use `upload_ack_share_min`, now named `ul_congest_ack_share`.
 
+## 2026-12-15-irtt-stress
+
+irtt against 11 public IRTT servers from the testbed's CPE namespace on VM .2 (x86_64 snapshot), 28 minutes each run, iperf3 download/upload/both cycles, sleep off. Phases: baseline, 1-minute sessions, churn, 4 bad reflectors, 10% then 30% probe loss, 75 s outage, 9 `kill -9` of clients, 5 restarts with log signals, 11 active.
+
+| Check | 1.0.9 (`89f1461`) | per-slot replacement |
+|---|---|---|
+| Full irtt restarts under 10-30% loss | ~120 in 3 min | 0 (131 single-slot replacements in 5 min) |
+| Syslog during the loss | nothing | 5 `reflector replacement degraded` warnings |
+| Log signal to a stopping daemon | killed it, last lines lost | ignored, clean stop |
+
+- Both runs: daemon RSS 3.7-4.0 MB, irtt ~5 MB a session, no zombies; bad reflectors dropped within seconds; killed clients restarted in their slot only.
+- Under traffic: DL delay p50 3-16 ms per phase, bufferbloat flags 5-20% of samples (internet reflectors add their own jitter).
+- Limits: emulated ISP with internet reflectors; one run each; a signal in the few milliseconds between exec and `main()` still ends the process (nothing in the package sends one then).
+
 ## 2026-12-01-evening-replay
 
 Router evenings (fping 11-20, native 11-30) replayed through 1.0.5 on VM .2.
