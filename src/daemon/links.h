@@ -17,6 +17,8 @@ enum links_cake_state {
 	LINKS_CAKE_UNKNOWN,
 	LINKS_CAKE_AVAILABLE,
 	LINKS_CAKE_NOT_FOUND,
+	/* Removed at run time: looked for again after a grace, then reported. */
+	LINKS_CAKE_REMOVED,
 	LINKS_CAKE_FAILED
 };
 

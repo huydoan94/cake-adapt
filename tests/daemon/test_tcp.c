@@ -238,6 +238,58 @@ static void test_failure_and_recovery_log_once(void)
 	assert(warnings == warned + 2U);
 }
 
+/* A CAKE removed at run time is reported only when it is still missing after the grace. */
+static void test_removed_cake_reported_after_grace(void)
+{
+	struct daemon *daemon = calloc(1U, sizeof(*daemon));
+	struct config config = { 0 };
+	struct daemon_links *links;
+	struct links_direction *upload;
+	const struct cake_observation cake = {
+		.qdisc = { .interface_index = 10U, .handle = 0x10000U, .parent = TC_H_ROOT },
+	};
+	const struct netlink_qdisc_event removed = {
+		.type = NETLINK_QDISC_EVENT_REMOVED,
+		.qdisc = cake.qdisc,
+	};
+	struct cake_read read = { 0 };
+	uint64_t before_us = 0U;
+	unsigned int warned;
+	unsigned int noticed;
+
+	assert(daemon != NULL);
+	daemon->config = &config;
+	links = &daemon->links;
+	upload = &links->directions[DIRECTION_UPLOAD];
+	upload->name = "upload";
+	upload->interface = "wan";
+	upload->cake = cake;
+	upload->cake_state = LINKS_CAKE_AVAILABLE;
+	assert(read_clock_us(CLOCK_MONOTONIC, &before_us));
+	warned = warnings;
+	process_qdisc_event(&daemon->netlink, &removed);
+	assert(upload->cake_state == LINKS_CAKE_REMOVED && warnings == warned);
+	assert(upload->next_cake_observation_us >= before_us + CAKE_REMOVED_GRACE_US);
+	assert(upload->next_cake_observation_us < UINT64_MAX);
+	/* Still missing when the grace ends: one warning, then RTM_NEWQDISC wakes discovery. */
+	read.result = CAKE_READ_NOT_FOUND;
+	record_cake_read(upload, &read, upload->next_cake_observation_us, SECOND);
+	assert(warnings == warned + 1U && upload->cake_state == LINKS_CAKE_NOT_FOUND);
+	assert(upload->next_cake_observation_us == UINT64_MAX);
+	/* Re-created within the grace: found again with a notice and no warning. */
+	upload->cake = cake;
+	upload->cake_state = LINKS_CAKE_AVAILABLE;
+	process_qdisc_event(&daemon->netlink, &removed);
+	warned = warnings;
+	noticed = notices;
+	upload->cake = cake;
+	read.result = CAKE_READ_FOUND;
+	record_cake_read(upload, &read, before_us, SECOND);
+	assert(upload->cake_state == LINKS_CAKE_AVAILABLE && upload->cake_valid);
+	assert(warnings == warned && notices == noticed + 1U);
+	free(daemon);
+}
+
 int main(void)
 {
 	struct daemon *daemon = calloc(1U, sizeof(*daemon));
@@ -297,6 +349,7 @@ int main(void)
 	injector_lifecycle(daemon);
 	free(daemon);
 	test_failure_and_recovery_log_once();
+	test_removed_cake_reported_after_grace();
 	puts("daemon ACK accounting tests passed");
 	return 0;
 }

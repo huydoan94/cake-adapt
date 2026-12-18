@@ -30,6 +30,10 @@ struct log_file_settings {
 	bool compress_exports;
 };
 
+/*
+ * Writes records to PATH, creating its directory when missing. Returns -1 with
+ * errno set when it cannot be opened; the previous file, if any, stays in use.
+ */
 int log_set_file(const char *path, const struct log_file_settings *settings);
 
 void log_set_level(enum log_level level);

@@ -155,14 +155,15 @@ static int open_log_file(
 		log_message(LOG_LEVEL_ERROR, "log file path is too long");
 		return -1;
 	}
+	/* Control does not depend on the file: without it, messages still reach syslog. */
 	if (config->log_to_file && log_set_file(log_path, &settings) != 0) {
 		log_message(
-			LOG_LEVEL_ERROR,
-			"could not open log file '%s': %s",
+			LOG_LEVEL_WARNING,
+			"file logging degraded: could not open log file '%s': %s; continuing"
+			" without it",
 			log_path,
 			strerror(errno)
 		);
-		return -1;
 	}
 	return 0;
 }

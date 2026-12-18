@@ -164,7 +164,8 @@ static void record_cake_read(
 		if (direction->cake_state != LINKS_CAKE_NOT_FOUND) {
 			log_message(
 				LOG_LEVEL_WARNING,
-				direction->cake_state == LINKS_CAKE_AVAILABLE ?
+				direction->cake_state == LINKS_CAKE_AVAILABLE ||
+						direction->cake_state == LINKS_CAKE_REMOVED ?
 					"CAKE observation degraded: no CAKE qdisc found on interface=%s" :
 					"CAKE not found: interface=%s; observation will retry",
 				direction->interface
@@ -410,8 +411,12 @@ static void process_qdisc_event(struct netlink *netlink, const struct netlink_qd
 	if (direction == NULL)
 		return;
 	if (event->type == NETLINK_QDISC_EVENT_REMOVED) {
+		/* Without a clock the grace starts at 0: CAKE is looked for at once. */
+		uint64_t now_us = 0U;
+
 		if (!watching_qdisc(direction, qdisc->handle))
 			return;
+		(void)read_clock_us(CLOCK_MONOTONIC, &now_us);
 		log_message(
 			LOG_LEVEL_NOTICE,
 			"CAKE removed: direction=%s interface=%s handle=0x%08" PRIx32
@@ -422,8 +427,12 @@ static void process_qdisc_event(struct netlink *netlink, const struct netlink_qd
 		);
 		memset(&direction->cake, 0, sizeof(direction->cake));
 		direction->cake_valid = false;
-		direction->cake_state = LINKS_CAKE_NOT_FOUND;
-		direction->next_cake_observation_us = UINT64_MAX;
+		/*
+		 * An SQM restart re-creates it within the grace (RTM_NEWQDISC looks at
+		 * once); still missing after it, the next read reports it by name.
+		 */
+		direction->cake_state = LINKS_CAKE_REMOVED;
+		direction->next_cake_observation_us = saturating_add(now_us, CAKE_REMOVED_GRACE_US);
 		reset_traffic_observation(direction);
 		if (direction == &links->directions[DIRECTION_UPLOAD])
 			tcp_close(daemon);

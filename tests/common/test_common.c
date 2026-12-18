@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 struct random_sequence {
@@ -295,6 +296,39 @@ static void test_response_timestamp_boundaries(void)
 	assert(response_monotonic_us(UINT64_MAX - 1U, UINT64_MAX - 1U, UINT64_MAX) == UINT64_MAX);
 }
 
+/* Missing directories are created level by level; existing ones are kept. */
+static void test_make_directories(void)
+{
+	char root[] = "/tmp/cake-adapt-dirs-XXXXXX";
+	char nested[128];
+	char blocked[160];
+	char file[128];
+	struct stat status;
+	int descriptor;
+
+	assert(mkdtemp(root) != NULL);
+	(void)snprintf(nested, sizeof(nested), "%s/a/b/c", root);
+	assert(path_make_directories(nested, 0755) == 0);
+	assert(stat(nested, &status) == 0 && S_ISDIR(status.st_mode));
+	assert((status.st_mode & 0777) == 0755);
+	assert(path_make_directories(nested, 0755) == 0);
+	(void)snprintf(file, sizeof(file), "%s/file", root);
+	descriptor = open(file, O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
+	assert(descriptor >= 0 && close(descriptor) == 0);
+	(void)snprintf(blocked, sizeof(blocked), "%s/inside", file);
+	errno = 0;
+	assert(path_make_directories(blocked, 0755) == -1 && errno == ENOTDIR);
+	errno = 0;
+	assert(path_make_directories("", 0755) == -1 && errno == EINVAL);
+	assert(unlink(file) == 0);
+	assert(rmdir(nested) == 0);
+	(void)snprintf(nested, sizeof(nested), "%s/a/b", root);
+	assert(rmdir(nested) == 0);
+	(void)snprintf(nested, sizeof(nested), "%s/a", root);
+	assert(rmdir(nested) == 0);
+	assert(rmdir(root) == 0);
+}
+
 /* Absolute paths are kept; relative ones join the current directory. */
 static void test_absolute_path(void)
 {
@@ -422,6 +456,7 @@ int main(void)
 	test_random_selection_and_shuffle();
 	test_response_timestamp_boundaries();
 	test_absolute_path();
+	test_make_directories();
 	test_lock_pid_file();
 	test_thread_join_within();
 	(void)puts("common tests passed");

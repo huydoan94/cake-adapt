@@ -330,6 +330,31 @@ static void test_empty_file_path_is_rejected(void)
 	assert(log_set_file("", &unlimited) != 0);
 }
 
+/* A missing log directory (a /tmp folder after a reboot) is created, not fatal. */
+static void test_missing_directory_is_created(void)
+{
+	char root[] = "/tmp/cake-adapt-log-dir-XXXXXX";
+	char directory[128];
+	char path[160];
+	char contents[256];
+
+	assert(mkdtemp(root) != NULL);
+	(void)snprintf(directory, sizeof(directory), "%s/lost/logs", root);
+	(void)snprintf(path, sizeof(path), "%s/cake-adapt.log", directory);
+	log_init("cake-adapt-test", in_foreground);
+	log_set_level(LOG_LEVEL_INFO);
+	assert(log_set_file(path, &unlimited) == 0);
+	log_message(LOG_LEVEL_INFO, "written after the directory was made");
+	log_close();
+	read_log(path, contents, sizeof(contents));
+	assert(strstr(contents, "; written after the directory was made\n") != NULL);
+	assert(unlink(path) == 0);
+	assert(rmdir(directory) == 0);
+	(void)snprintf(directory, sizeof(directory), "%s/lost", root);
+	assert(rmdir(directory) == 0);
+	assert(rmdir(root) == 0);
+}
+
 static void test_failed_file_switch_preserves_rotation_path(void)
 {
 	char path[] = "/tmp/cake-adapt-log-test-XXXXXX";
@@ -1351,6 +1376,7 @@ int main(void)
 	test_operational_syslog();
 	test_problems_to_stderr();
 	test_disabled_output_skips_formatting_clocks();
+	test_missing_directory_is_created();
 	test_failed_file_switch_preserves_rotation_path();
 	test_debug_logging_to_file();
 	test_file_logging_respects_level();

@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 int path_absolute(const char *path, char *buffer, size_t size)
@@ -38,6 +39,29 @@ int path_absolute(const char *path, char *buffer, size_t size)
 		return -1;
 	}
 	return 0;
+}
+
+int path_make_directories(const char *path, mode_t mode)
+{
+	char partial[PATH_MAX];
+	size_t length = strlen(path);
+	char *separator;
+
+	if (length == 0U || length >= sizeof(partial)) {
+		errno = length == 0U ? EINVAL : ENAMETOOLONG;
+		return -1;
+	}
+	memcpy(partial, path, length + 1U);
+	/* Each prefix ending before a separator, then the whole path. */
+	for (separator = strchr(partial + 1, '/');; separator = strchr(separator + 1, '/')) {
+		if (separator != NULL)
+			*separator = '\0';
+		if (mkdir(partial, mode) != 0 && errno != EEXIST)
+			return -1;
+		if (separator == NULL)
+			return 0;
+		*separator = '/';
+	}
 }
 
 /* The pid of the process holding the lock on descriptor, or 0. */

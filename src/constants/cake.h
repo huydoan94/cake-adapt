@@ -22,6 +22,12 @@
 #define CAKE_ATM_CELL_BYTES 53U
 #define CAKE_PTM_BLOCK_BYTES 64U
 
+/*
+ * A CAKE removed at run time (an SQM restart re-creates it within seconds) is
+ * looked for again after this; still missing, it is reported by name.
+ */
+#define CAKE_REMOVED_GRACE_US (UINT64_C(30) * SECOND)
+
 /* rtnetlink sockets and requests, as errors name them. */
 #define NETLINK_SOCKET_REQUESTS "rtnetlink"
 #define NETLINK_SOCKET_EVENTS "qdisc event"

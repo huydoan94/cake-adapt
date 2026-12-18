@@ -32,6 +32,8 @@
 /* Between the program name and a named instance's section in its log file name. */
 #define LOG_SECTION_SEPARATOR "."
 #define LOG_PREVIOUS_SUFFIX ".old"
+/* A missing log directory is created with this mode. */
+#define LOG_DIRECTORY_MODE 0755
 #define GZIP_EXTENSION ".gz"
 #define EXPORT_TIME_FORMAT "%Y_%m_%d_%H_%M_%S"
 #define LOG_DATETIME_FORMAT "%Y-%m-%d-%H:%M:%S"

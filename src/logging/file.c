@@ -6,6 +6,7 @@
 #include "constants/logging.h"
 #include "constants/text.h"
 #include "constants/units.h"
+#include "platform/path.h"
 
 #include <errno.h>
 #include <inttypes.h>
@@ -243,6 +244,30 @@ void file_close(void)
 	}
 }
 
+/*
+ * Opens PATH for appending; a missing directory (a folder under /tmp after a
+ * reboot) is created first, so the file is not lost to it.
+ */
+static FILE *open_log_path(const char *path)
+{
+	char directory[sizeof(log_path)];
+	FILE *file = fopen(path, FILE_MODE_APPEND_CLOEXEC);
+	char *separator;
+
+	if (file != NULL || errno != ENOENT)
+		return file;
+	(void)snprintf(directory, sizeof(directory), "%s", path);
+	separator = strrchr(directory, '/');
+	if (separator == NULL || separator == directory) {
+		errno = ENOENT;
+		return NULL;
+	}
+	*separator = '\0';
+	if (path_make_directories(directory, LOG_DIRECTORY_MODE) != 0)
+		return NULL;
+	return fopen(path, FILE_MODE_APPEND_CLOEXEC);
+}
+
 int log_set_file(const char *path, const struct log_file_settings *settings)
 {
 	FILE *file;
@@ -258,7 +283,7 @@ int log_set_file(const char *path, const struct log_file_settings *settings)
 		return -1;
 	}
 	/* Linux libc opens with O_CLOEXEC atomically for the 'e' mode. */
-	file = fopen(path, FILE_MODE_APPEND_CLOEXEC);
+	file = open_log_path(path);
 	if (file == NULL)
 		return -1;
 	if (fstat(fileno(file), &file_status) != 0 || file_status.st_size < 0) {

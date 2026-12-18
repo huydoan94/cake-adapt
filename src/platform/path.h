@@ -4,6 +4,7 @@
 /* Paths: absolute names and the pid lock file. */
 
 #include <stddef.h>
+#include <sys/types.h>
 
 /*
  * PATH as an absolute path in BUFFER: copied when it is absolute, otherwise
@@ -11,6 +12,12 @@
  * errno set when the current directory is unknown or the result does not fit.
  */
 int path_absolute(const char *path, char *buffer, size_t size);
+
+/*
+ * Creates the directory PATH with MODE, and each missing parent, as mkdir -p
+ * does; one that exists already is kept. Returns -1 with errno set otherwise.
+ */
+int path_make_directories(const char *path, mode_t mode);
 
 /*
  * Takes an exclusive lock on PATH, creating it, and writes this process's pid
