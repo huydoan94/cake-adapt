@@ -123,7 +123,7 @@ arguments), answered from a snapshot taken every traffic tick; no history.
 
 ```json
 {
-	"version": "1.0.9-r1",
+	"version": "1.0.10-r1",
 	"pid": 4767,
 	"started": 1791666047,
 	"state": "running",

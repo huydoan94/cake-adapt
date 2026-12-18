@@ -1,7 +1,7 @@
 {
   "title": "cake-adapt: current code flowcharts",
-  "sourceCommit": "a5b7bc4",
-  "packageVersion": "1.0.9-r1",
+  "sourceCommit": "c49982c",
+  "packageVersion": "1.0.10-r1",
   "graphviz": "16.1.0 (@hpcc-js/wasm-graphviz)",
   "chartCount": 16,
   "sourceSha256": {

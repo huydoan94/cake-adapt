@@ -44,7 +44,7 @@ sh tools/sdk-build.sh --prepare-only variant=mqtt-ssl x86  # its dependencies on
 | Does | cleans and builds the daemon variants and LuCI, copies packages to `bin/`, explains failures |
 | Output | make and test output in `build/` logs; prints its own messages plus errors and the last 30 lines of a failed log; `VERBOSE=1` for everything |
 | Logs | `build/sdk-<name>-<variant>.log`, `build/sdk-<name>-luci.log`, `build/sdk-<name>-prepare.log` |
-| Copies | keep the package name, e.g. `bin/cake-adapt-mqtt-ssl-1.0.9-r1-x86.apk` |
+| Copies | keep the package name, e.g. `bin/cake-adapt-mqtt-ssl-1.0.10-r1-x86.apk` |
 | VS Code | SDK build tasks ask for the variant (`all` by default) and prepare dependencies |
 | `JOBS` | make `-j` (default: processor count) |
 
