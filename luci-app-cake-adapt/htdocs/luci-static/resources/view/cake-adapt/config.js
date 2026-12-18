@@ -132,7 +132,7 @@ const mqttBrokerOptions = [ 'mqtt_host', 'mqtt_port', 'mqtt_topic', 'mqtt_userna
  * restores: one numeric IPv4 address per provider, so every pinger method
  * accepts them and one provider's outage costs one reflector. All are in the
  * shipped list; Quad9 is left out because it announced it will stop replying
- * to pings (user, 2026-12-15).
+ * to pings.
  */
 const starterReflectors = [ '1.1.1.1', '8.8.8.8', '94.140.14.15', '208.67.222.123', '156.154.70.1', '185.228.168.9' ];
 /* SQM names its ingress IFB "ifb4<interface>", cut to fit a kernel interface name (config.c). */

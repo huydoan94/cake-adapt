@@ -154,6 +154,11 @@ assert.strictEqual(v.uptime(1000, 1000 + (2 * 24 + 13) * 3600 + 59 * 60), '2d 13
 for (const started of [ 0, -5, undefined, NaN ])
 	assert.strictEqual(v.uptime(started, 2e9), null, String(started));
 assert.strictEqual(v.uptime(2000, 1000), null, 'clock behind the start');
+/* The router's clock replaces the browser's: a browser 90 s behind still shows the uptime. */
+assert.strictEqual(v.clockOffset(1000 + 90, 1000), 90);
+assert.strictEqual(v.uptime(1000, 950 + v.clockOffset(1000 + 120, 950)), '2m', 'browser behind the router');
+for (const routerNow of [ 0, NaN, undefined, null ])
+	assert.strictEqual(v.clockOffset(routerNow, 1000), 0, String(routerNow));
 
 /* Reflectors pinged at a time, of those listed. */
 assert.strictEqual(v.reflectorText(6, 6), '6 reflectors');

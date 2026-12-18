@@ -66,6 +66,13 @@ const callProcessList = rpc.declare({
 	expect: { '': {} }
 });
 
+/* The router's clock, so the uptime does not depend on the browser's. */
+const callUnixtime = rpc.declare({
+	object: 'luci',
+	method: 'getUnixtime',
+	expect: { result: 0 }
+});
+
 /* What the init script's config_get_bool takes as true. */
 const enabledValues = [ '1', 'yes', 'on', 'true', 'enabled' ];
 
@@ -93,8 +100,17 @@ return view.extend({
 			L.resolveDefault(fs.exec_direct(DAEMON, [ '-D' ]), ''),
 			/* The build, once by the title: "cake-adapt 1.0.8-r1" and its features. */
 			L.resolveDefault(fs.exec_direct(DAEMON, [ '-v' ]), ''),
-			L.resolveDefault(fs.read(FEATURES_FILE), '')
+			L.resolveDefault(fs.read(FEATURES_FILE), ''),
+			L.resolveDefault(callUnixtime(), 0).then((routerNow) => this.clockOffset(routerNow, Date.now() / 1000))
 		]);
+	},
+
+	/*
+	 * Seconds to add to the browser's clock to read the router's: the daemon's
+	 * start time is the router's. Without the router's time (0), the browser's.
+	 */
+	clockOffset(routerNow, browserNow) {
+		return Number.isFinite(routerNow) && routerNow > 0 ? routerNow - browserNow : 0;
 	},
 
 	/* The installed build: cake-adapt -v's line, then MQTT and SSL when the build has them. */
@@ -494,7 +510,7 @@ return view.extend({
 		]);
 	},
 
-	render([ , , defaultsText, versionText, featuresText ]) {
+	render([ , , defaultsText, versionText, featuresText, clockOffset ]) {
 		const defaults = this.parseDefaults(defaultsText);
 		const sections = uci.sections('cake-adapt', 'cake_adapt').map((s) => s['.name']);
 		const enabled = {};
@@ -645,7 +661,7 @@ return view.extend({
 			title.className = this.stateClass(current);
 			dom.content(title, [ this.stateTitle(current) ]);
 			title.title = instances && instances[name] && instances[name].pid ? _('pid %s').format(instances[name].pid) : '';
-			dom.content(details, [ this.instanceText(instances, name, current, status, config, Date.now() / 1000) ]);
+			dom.content(details, [ this.instanceText(instances, name, current, status, config, Date.now() / 1000 + clockOffset) ]);
 			view.instance = instances ? instances[name] : null;
 			if (!view.busy)
 				for (const action of Object.keys(buttons))

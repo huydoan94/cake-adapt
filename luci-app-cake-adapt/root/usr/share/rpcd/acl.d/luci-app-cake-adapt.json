@@ -11,6 +11,7 @@
 			"ubus": {
 				"cake-adapt.*": [ "status" ],
 				"file": [ "read", "exec" ],
+				"luci": [ "getUnixtime" ],
 				"luci-rpc": [ "getNetworkDevices" ],
 				"service": [ "list" ]
 			}
