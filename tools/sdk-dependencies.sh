@@ -85,8 +85,15 @@ prepare_tree() {
 	sdk_link package/cake-adapt "$repo" 1
 	sdk_link package/luci-app-cake-adapt "$repo/luci-app-cake-adapt" ''
 	# An SDK takes its base packages from a feed; a source tree has them in package/.
-	feeds='packages luci'
+	feeds=packages
 	[ "$tree" = source ] || feeds="base $feeds"
+	# The luci feed is fetched only when the tree's feed list names it: without
+	# it the LuCI app is not built, and the daemon still is.
+	feeds_conf=$sdk/feeds.conf
+	[ -f "$feeds_conf" ] || feeds_conf=$sdk/feeds.conf.default
+	if grep -Eq '^src-[a-z]+[[:space:]]+(--[^[:space:]]+[[:space:]]+)*luci([[:space:]]|$)' "$feeds_conf" 2>/dev/null; then
+		feeds="$feeds luci"
+	fi
 	for feed in $feeds; do
 		[ -f "$sdk/feeds/$feed.index" ] && continue
 		echo "Fetching the $feed feed"

@@ -42,6 +42,9 @@ if kind == 'feeds':
         sys.exit(1)
     if args[0] == 'update':
         (tree / 'feeds' / (args[1] + '.index')).touch()
+        if args[1] == 'luci':
+            (tree / 'feeds/luci').mkdir(exist_ok=True)
+            (tree / 'feeds/luci/luci.mk').touch()
     else:
         source = json.loads(os.environ['TEST_FEED_SOURCE']).get(args[-1], args[-1])
         (tree / 'package/feeds' / args[-2] / source).mkdir(parents=True, exist_ok=True)
@@ -127,6 +130,8 @@ class SDKBuildTests(unittest.TestCase):
             self.tool(tree / 'staging_dir/host/bin/openssl')
         if config is not None:
             self.write(tree / '.config', config + 'CONFIG_TARGET_ARCH_PACKAGES="test"\n')
+        self.write(tree / 'feeds.conf.default', ''.join(
+            f'src-git {feed} https://example.invalid/{feed}.git\n' for feed in ('base', 'packages', 'luci')))
         (tree / 'feeds').mkdir()
         (tree / 'package').mkdir()
         (tree / 'bin/packages').mkdir(parents=True)
@@ -279,6 +284,18 @@ class SDKBuildTests(unittest.TestCase):
         (self.tree / 'package/cake-adapt').symlink_to(other)
         self.run_build(expected=2)
         self.assertIn('does not point to this repository', self.output)
+
+    def test_tree_without_luci_feed_builds_the_daemon_and_skips_luci(self):
+        # A feeds.conf replaces feeds.conf.default; this one has no luci feed.
+        self.write(self.tree / 'feeds.conf', 'src-git base https://example.invalid/base.git\n'
+                   'src-link packages /elsewhere/packages\n')
+        calls = self.run_build(variants=('base',))
+        self.assertEqual([f for f in self.feeds(calls) if f[0] == 'update'],
+                         [['update', 'base'], ['update', 'packages']])
+        self.assertEqual(self.compiled(calls), [*BASE_ORDER, 'cake-adapt'])
+        self.assertIn('luci-app-cake-adapt is not built', self.output)
+        self.assertTrue((self.repo / 'bin/cake-adapt-1.0.2-r1-test.apk').is_file())
+        self.assertFalse((self.repo / 'bin/luci-app-cake-adapt-1.0.2-r1.apk').exists())
 
     def test_failures_stop_before_the_app(self):
         for fail, status in (('feeds update', 2), ('package/libbpf/compile', 3), ('feeds install', 3)):

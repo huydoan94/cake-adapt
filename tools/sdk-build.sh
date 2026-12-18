@@ -30,7 +30,8 @@
 # package/luci-app-cake-adapt links to this repository's luci-app-cake-adapt,
 # that package is built once after the daemon (log build/sdk-<name>-luci.log)
 # and copied to bin/ without an architecture suffix; it adapts at run time to
-# whichever variant is installed.
+# whichever variant is installed. A tree whose feed list has no luci feed skips
+# it with a note.
 # --prepare-only prepares the tree and each selected variant's libraries in
 # turn, without building or copying the apps. Feeds and sources missing from
 # dl/ are downloaded.
@@ -213,9 +214,13 @@ if [ -n "$prepare_only" ]; then
 	exit 0
 fi
 
-# The LuCI app, when the SDK links it; its package has no architecture.
+# The LuCI app, when the SDK links it and has the luci feed its recipe includes;
+# its package has no architecture.
 luci_link=$(readlink -f "$sdk/package/luci-app-cake-adapt" 2>/dev/null)
-if [ "$luci_link" = "$repo/luci-app-cake-adapt" ]; then
+if [ "$luci_link" = "$repo/luci-app-cake-adapt" ] && [ ! -f "$sdk/feeds/luci/luci.mk" ]; then
+	echo "note: luci-app-cake-adapt is not built: $sdk has no luci feed (feeds/luci/luci.mk)"
+	echo "  (to build it: add the luci feed to $sdk/feeds.conf and run this script again)"
+elif [ "$luci_link" = "$repo/luci-app-cake-adapt" ]; then
 	log=$repo/build/sdk-$name-luci.log
 	status_file=$repo/build/sdk-$name-luci.status
 	echo "Building luci-app-cake-adapt in $sdk (log: build/sdk-$name-luci.log)"

@@ -65,8 +65,8 @@ Dependency preparation (helper, fresh SDK or source tree):
 
 | Step | Detail |
 | --- | --- |
-| Links | `package/cake-adapt`, `package/luci-app-cake-adapt` → this repo (a link elsewhere stops the daemon build, skips LuCI) |
-| Feeds | fetched when missing: `packages`, `luci`, and `base` in an SDK |
+| Links | `package/cake-adapt`, `package/luci-app-cake-adapt` → this repo (a link elsewhere stops the daemon build, skips LuCI; so does a tree without the `luci` feed, with a note) |
+| Feeds | fetched when missing: `packages`, `base` in an SDK, and `luci` when `feeds.conf` (or `feeds.conf.default`) names it |
 | Source tree | needs a target `.config`: `printf 'CONFIG_TARGET_x86=y\nCONFIG_TARGET_x86_64=y\n' >.config && make defconfig` |
 | Toolchain | on an unbuilt source tree, once: `make tools/install toolchain/install` (host tools, cross toolchain, OpenWrt LLVM for BPF unless `.config` picks another; about an hour, no kernel or image) |
 | Libraries | in build order, each `NO_DEPS=1` with command-line selections: Lua, JSON-C, libubox, UCI, ubus, libnl-tiny, zlib, argp and fts (musl), libelf, libbpf; for MQTT c-ares, OpenSSL (`mqtt-ssl`), the variant's Mosquitto |
