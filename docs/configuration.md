@@ -344,7 +344,7 @@ config cake_adapt_exec 'main'
 | `config_file` | string | *(empty)* | cake-autorate format shell file filling options the section leaves unset ([below](#standalone-shell-configuration)). |
 | `ping_prefix_string` | string | *(empty)* | Words before `fping` or `irtt`, e.g. a wrapper for another routing context. |
 | `ping_extra_args` | string | *(empty)* | Extra `fping`/`irtt` arguments (irtt's `-o` writes a file as root); `native`/`native-ts` refuse it. |
-| `log_file_path_override` | string | *(empty)* | Log directory instead of `/var/log` (same file name); relative to where the daemon starts (`/` for the service); on flash it wears it. |
+| `log_file_path_override` | string | *(empty)* | Log directory instead of `/var/log` (same file name); relative to where the daemon starts (`/` for the service); created when missing (a `/tmp` folder after a reboot); on flash it wears it. If the file still cannot be opened, the daemon warns in syslog and runs without it. |
 
 | Situation | Result |
 | --- | --- |

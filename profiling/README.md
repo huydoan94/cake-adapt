@@ -8,6 +8,21 @@ product.
 
 Older entries use `upload_ack_share_min`, now named `ul_congest_ack_share`.
 
+## 2026-12-15-e2e-1.0.9
+
+1.0.9 (`a5b7bc4`) on VM .2, then (2026-12-17) with the fixes for its two findings: lifecycle through procd (upgrade from 1.0.8, reloads, refusals, fping, irtt with public servers and a blocked reflector, `ping_dscp`, a named instance, log signals, missing and unopenable log directories, variants, ubusd restart), scenarios on the testbed (IPv6, blocked reflector, killed irtt server, every reflector down under load, sleep and wake, CAKE removed for 5 and 45 s), 3 alternating native/irtt controller rounds, cake_mq, and a 60-minute irtt soak with traffic cycles and injected failures.
+
+| Check | Result |
+|---|---|
+| Final run | 117 of 118 (a harness race); variants pass once the MQTT library is swapped with the variant |
+| Missing log directory / unopenable log file | created / syslog warning, daemon keeps running (was: exit, procd respawn every 5 s) |
+| CAKE removed 45 s | WARNING naming it after 31 s (was: only the traffic-observation warning) |
+| Added RTT p95, 3 rounds (upload / step / download / both, ms) | native 105-124 / 135-151 / 73-85 / 100-113, irtt 71-74 / 90-95 / 37-42 / 69-74 |
+| Download achieved, traffic both ways | native 11-16, irtt 29-30 Mbit/s (one-way delays) |
+| 60-min irtt soak | same process, no zombies, flat memory (3.9 MB) and descriptors, 0 probe replies lost |
+
+- Limits: emulated ISP, local irtt servers; soak memory sampled for its last 35 minutes.
+
 ## 2026-12-15-irtt-stress
 
 irtt against 11 public IRTT servers from the testbed's CPE namespace on VM .2 (x86_64 snapshot), 28 minutes each run, iperf3 download/upload/both cycles, sleep off. Phases: baseline, 1-minute sessions, churn, 4 bad reflectors, 10% then 30% probe loss, 75 s outage, 9 `kill -9` of clients, 5 restarts with log signals, 11 active.

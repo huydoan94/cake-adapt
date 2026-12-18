@@ -38,7 +38,7 @@ the same delay counts and bufferbloat decisions
 | --- | --- |
 | Exact math (since 2026-10-06) | bit/s (CAKE holds whole bytes/s) not kbit/s; exact ratios not whole percent or per-thousand steps; delays rounded to the µs. Replayed traces: rates move ≤ 0.12%, thresholds ≤ 2 µs |
 | Rate adjustment opt-in | both `adjust_*` default `0`: a new install only observes |
-| No `startup_wait_s` | follows `RTM_NEWQDISC`/`RTM_DELQDISC`; a missing qdisc stops the pingers and suspends control until it returns. `RTM_NEWLINK` for the ping interface reopens failed pingers at once, or pingers bound to an interface back with a new index |
+| No `startup_wait_s` | follows `RTM_NEWQDISC`/`RTM_DELQDISC`; a missing qdisc stops the pingers and suspends control until it returns; a removal warns at once that traffic observation is unavailable, and a CAKE still missing after 30 s adds a WARNING naming it. `RTM_NEWLINK` for the ping interface reopens failed pingers at once, or pingers bound to an interface back with a new index |
 | Achieved rates | from CAKE's own byte counters, in the same rtnetlink dump, not interface statistics files |
 | Rate changes | rtnetlink on the existing qdisc, not `tc`; read back to verify |
 | Reflectors | local configuration only; no remote list |
